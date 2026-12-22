@@ -1,5 +1,5 @@
 // KwanEdge PWA Service Worker — Versioned Cache Busting
-const CACHE_NAME = 'kwanedge-pwa-v2.1.0';
+const CACHE_NAME = 'kwanedge-pwa-v2.1.1';
 const CORE_ASSETS = [
   './',
   './index.html',
