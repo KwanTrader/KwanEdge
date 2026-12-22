@@ -1,0 +1,720 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>KwanEdge v2.1.0 — ژورنال معاملاتی پیپر و ریپلی</title>
+  <meta name="theme-color" content="#080c15">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="KwanEdge">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./icons/icon192.png">
+  <link rel="icon" type="image/png" href="./icons/icon48.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-ws="paper">
+  <div class="ws-accent-strip"></div>
+
+  <!-- ================= HUB / WORKSPACE PORTAL ================= -->
+  <section id="hubScreen" class="hub-screen">
+    <div class="hub-brand">
+      <img src="./icons/logo.png" alt="KwanEdge">
+      <div style="display:flex;align-items:center;gap:8px">
+        <h1>KwanEdge</h1>
+        <span class="hub-version-tag ltr" id="hubVersionTag">v2.1.0</span>
+      </div>
+      <p>دو دفترچه و دیتابیس کاملاً مستقل برای پیپر تریدینگ (لایو) و ریپلی تریدینگ (بک‌تست) — با موتور تحلیل استاپ تریل‌شده، کیل‌زون‌های NY و مرورگر سینمایی چارت.</p>
+    </div>
+
+    <div class="hub-grid">
+      <div class="hub-card paper" id="enterPaperCard">
+        <span class="hub-badge"><span class="live-pulse"></span> دفترچه مستقل ۱ • بازار زنده</span>
+        <h2>پیپر تریدینگ (لایو بازار)</h2>
+        <p class="desc">تحلیل عملکرد واقعی پلن‌ها روی بازار لایو بدون هیچ تداخلی با داده‌های بک‌تست. دیتابیس مستقل: <code class="ltr">paper_trades</code></p>
+        <div class="hub-stats">
+          <div class="hub-stat"><div class="lbl">تعداد معاملات</div><div class="val num" id="hubPaperCount">0</div></div>
+          <div class="hub-stat"><div class="lbl">وین‌ریت</div><div class="val num" id="hubPaperWr">—</div></div>
+          <div class="hub-stat"><div class="lbl">مجموع R</div><div class="val num" id="hubPaperR">0.00R</div></div>
+        </div>
+        <div class="hub-enter">ورود به ژورنال پیپر تریدینگ ←</div>
+      </div>
+
+      <div class="hub-card replay" id="enterReplayCard">
+        <span class="hub-badge">🗂️ دفترچه مستقل ۲ • گذشته چارت</span>
+        <h2>ریپلی تریدینگ (بک‌تست)</h2>
+        <p class="desc">آرشیو و سنجش دقت ۵ پلن روی داده‌های تاریخی بازار در چارتیفای. دیتابیس مستقل: <code class="ltr">replay_trades</code></p>
+        <div class="hub-stats">
+          <div class="hub-stat"><div class="lbl">تعداد معاملات</div><div class="val num" id="hubReplayCount">0</div></div>
+          <div class="hub-stat"><div class="lbl">وین‌ریت</div><div class="val num" id="hubReplayWr">—</div></div>
+          <div class="hub-stat"><div class="lbl">مجموع R</div><div class="val num" id="hubReplayR">0.00R</div></div>
+        </div>
+        <div class="hub-enter">ورود به ژورنال ریپلی تریدینگ ←</div>
+      </div>
+    </div>
+
+    <button type="button" class="btn pwa-install-btn hidden" id="hubInstallPwaBtn" style="margin-bottom:12px">📲 نصب اپلیکیشن KwanEdge روی این دستگاه</button>
+    <button type="button" class="hub-compare-btn" id="enterCompareBtn">
+      ⚖️ مقایسه آماری کنار هم (ریپلی بک‌تست در برابر پیپر لایو — بدون ادغام معاملات)
+    </button>
+  </section>
+
+  <!-- ================= MAIN APPLICATION SHELL ================= -->
+  <div id="appShell" class="app-layout hidden">
+
+    <!-- Collapsible Right Sidebar (Desktop) -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sb-brand">
+        <div class="sb-brand-left" id="goHubBtn" title="بازگشت به صفحه انتخاب محیط">
+          <img src="./icons/logo.png" alt="KwanEdge">
+          <div class="sb-hide">
+            <div class="sb-brand-title">KwanEdge <span class="ver-badge" id="sbVerBadge">v2.1.0</span></div>
+            <div class="sb-brand-sub" id="sbWsSub">پیپر تریدینگ</div>
+          </div>
+        </div>
+        <button type="button" class="btn btn-sm" id="toggleSidebarBtn" title="جمع/باز کردن منو">⇔</button>
+      </div>
+
+      <div class="sb-section-lbl sb-hide">فضاهای معاملاتی مجزا</div>
+      <div class="sb-ws-list">
+        <button type="button" class="sb-ws-btn paper" data-switch-ws="paper" title="پیپر تریدینگ (لایو)">
+          <span>🟢 <span class="sb-hide">پیپر (لایو)</span></span>
+          <span class="ws-count num sb-hide" id="cntPaper">0</span>
+        </button>
+        <button type="button" class="sb-ws-btn replay" data-switch-ws="replay" title="ریپلی تریدینگ (بک‌تست)">
+          <span>🔵 <span class="sb-hide">ریپلی (بک‌تست)</span></span>
+          <span class="ws-count num sb-hide" id="cntReplay">0</span>
+        </button>
+        <button type="button" class="sb-ws-btn compare" data-switch-ws="compare" title="مقایسه کنار هم">
+          <span>⚖️ <span class="sb-hide">مقایسه کنار هم</span></span>
+        </button>
+      </div>
+
+      <div class="sb-section-lbl sb-hide" id="sbNavLbl">بخش‌های این دفترچه</div>
+      <nav class="sb-nav" id="sbNav">
+        <button type="button" class="sb-nav-btn active" data-tab="dashboard">📊 <span class="sb-hide">داشبورد و پلن‌ها</span></button>
+        <button type="button" class="sb-nav-btn" data-tab="quant">🔬 <span class="sb-hide">تحلیل کوانت و تریل</span></button>
+        <button type="button" class="sb-nav-btn" data-tab="time">🕒 <span class="sb-hide">کیل‌زون و تقویم</span></button>
+        <button type="button" class="sb-nav-btn" data-tab="trades">🖼️ <span class="sb-hide">معاملات و چارت‌ها</span></button>
+        <button type="button" class="sb-nav-btn" data-tab="settings">⚙️ <span class="sb-hide">تنظیمات و بکاپ</span></button>
+      </nav>
+
+      <div class="sb-footer">
+        <button type="button" class="btn btn-sm" id="openPlansBtn" style="justify-content:center">📋 <span class="sb-hide">پلی‌بوک و ۵ پلن</span></button>
+      </div>
+    </aside>
+
+    <!-- Main Content Column -->
+    <div class="content-col">
+      <header class="topbar">
+        <div class="topbar-title">
+          <span id="topWsIndicator"></span>
+          <h2 id="topWsHeading">دفترچه پیپر تریدینگ (لایو)</h2>
+          <span class="ver-badge" id="topVerBadge">v2.1.0</span>
+          <span class="badge" id="wsBalanceBadge" style="background:rgba(8,12,21,0.8);border:1px solid var(--ws-border)">موجودی: $20,000.00</span>
+        </div>
+
+        <div class="topbar-actions">
+          <label id="adherenceWrap" style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-dim);background:var(--bg-card);border:1px solid var(--border);padding:5px 10px;border-radius:9px;cursor:pointer">
+            <input type="checkbox" id="onlyFollowedToggle" style="accent-color:var(--ws)">
+            <span>فقط مطابق قوانین پلن</span>
+          </label>
+          <button type="button" class="sync-pill" id="syncStatusBtn" title="کلیک برای همگام‌سازی فوری با Google Drive"><span class="s-dot"></span><span id="syncStatusText">آفلاین</span></button>
+          <button type="button" class="btn btn-sm pwa-install-btn hidden" id="topInstallPwaBtn">📲 نصب اپ</button>
+          <button type="button" class="btn btn-primary btn-sm" id="goChartyfiBtn">⚡ دریافت خودکار از چارتیفای</button>
+          <button type="button" class="btn btn-sm" id="newTradeBtn">+ ثبت دستی</button>
+        </div>
+      </header>
+
+      <main class="main-pad">
+        <!-- Backup Reminder (auto after every 10 new trades) -->
+        <div id="backupReminderBar" class="reminder-bar hidden">
+          <span id="backupReminderText"></span>
+          <div style="display:flex;gap:6px">
+            <button type="button" class="btn btn-warn btn-sm" id="reminderExportBtn">دانلود سریع بکاپ</button>
+            <button type="button" class="btn btn-sm" id="reminderDismissBtn">بعداً</button>
+          </div>
+        </div>
+
+        <!-- ============ WORKSPACE VIEW (PAPER or REPLAY — isolated!) ============ -->
+        <section id="workspaceView">
+
+          <!-- TAB 1: DASHBOARD & PLANS -->
+          <div id="tabDashboard">
+            <div id="dashEmpty"></div>
+            <div id="dashContent">
+              <div class="kpi-hero-row" id="kpiHeroRow"></div>
+              <div class="kpi-sub-row" id="kpiSubRow"></div>
+
+              <div class="card" style="margin-bottom:15px">
+                <div class="card-title">
+                  <span>🏆 ماتریس مقایسه عملکرد ۵ پلن (با سنجش اعتبار نمونه)</span>
+                  <span class="card-sub" id="matrixSubLabel"></span>
+                </div>
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>پلن معاملاتی</th>
+                        <th>تعداد (N)</th>
+                        <th>اعتبار نمونه</th>
+                        <th>برد / باخت / BE</th>
+                        <th>وین‌ریت</th>
+                        <th>میانگین برد / باخت</th>
+                        <th>امید ریاضی (R)</th>
+                        <th>پرافیت فکتور</th>
+                        <th>شاخص پایداری</th>
+                        <th>مجموع R</th>
+                        <th>سود/زیان ($)</th>
+                      </tr>
+                    </thead>
+                    <tbody id="planMatrixBody"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="grid-2">
+                <div class="card">
+                  <div class="card-title">
+                    <span>📈 منحنی رشد سرمایه تعاملی (با فیلتر پلن‌ها)</span>
+                    <div style="display:flex;gap:4px">
+                      <button type="button" class="btn btn-sm btn-primary" id="eqModeR">بر حسب R</button>
+                      <button type="button" class="btn btn-sm" id="eqModeUsd">بر حسب $</button>
+                    </div>
+                  </div>
+                  <div class="chart-box">
+                    <canvas id="equityCanvas"></canvas>
+                    <div id="equityTooltip" class="chart-tooltip hidden"></div>
+                  </div>
+                  <div class="chart-legend" id="equityLegend"></div>
+                </div>
+
+                <div class="card">
+                  <div class="card-title">
+                    <span>📊 توزیع ریواردها (R-Distribution)</span>
+                    <span class="card-sub">فراوانی معاملات در هر بازه R</span>
+                  </div>
+                  <div class="chart-box" style="height:245px"><canvas id="rDistCanvas"></canvas></div>
+                  <div id="streakBox" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 2: QUANT, TRAILING SL (SET & FORGET), GRADES & BEHAVIOR -->
+          <div id="tabQuant" class="hidden">
+            <div id="quantEmpty"></div>
+            <div id="quantContent">
+              <div class="card card-glass" style="margin-bottom:15px">
+                <div class="card-title">
+                  <span>🛡️ موتور مقایسه مدیریت معامله: واقعی تو در برابر Set &amp; Forget</span>
+                  <span class="card-sub" id="sfSubLabel">آیا تریل استاپ و خروج پله‌ای به تو R اضافه کرده یا کم کرده است؟</span>
+                </div>
+                <div id="sfSummaryRow" class="kpi-sub-row" style="margin-bottom:12px"></div>
+                <div class="chart-box" style="height:260px">
+                  <canvas id="sfCanvas"></canvas>
+                  <div id="sfTooltip" class="chart-tooltip hidden"></div>
+                </div>
+                <div class="chart-legend" id="sfLegend"></div>
+              </div>
+
+              <div class="grid-eq">
+                <div class="card">
+                  <div class="card-title"><span>⭐ عملکرد بر اساس گرید کیفیت ستاپ (چک‌لیست پلن)</span></div>
+                  <div class="table-wrap">
+                    <table>
+                      <thead><tr><th>گرید</th><th>تعداد</th><th>وین‌ریت</th><th>امید ریاضی (R)</th><th>مجموع R</th><th>سود/زیان ($)</th></tr></thead>
+                      <tbody id="gradeTableBody"></tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div class="card">
+                  <div class="card-title"><span>🎯 عملکرد بر اساس نوع خروج (Exit Type)</span></div>
+                  <div class="table-wrap">
+                    <table>
+                      <thead><tr><th>نوع خروج</th><th>تعداد</th><th>میانگین R</th><th>مجموع R</th><th>سود/زیان ($)</th></tr></thead>
+                      <tbody id="exitTypeBody"></tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+
+              <div class="grid-eq">
+                <div class="card">
+                  <div class="card-title">
+                    <span>🧠 هزینه خطاهای رفتاری و روان‌شناسی</span>
+                    <span class="card-sub" id="mistakeTotalCost"></span>
+                  </div>
+                  <div class="table-wrap">
+                    <table>
+                      <thead><tr><th>نوع خطای رفتاری</th><th>تکرار</th><th>مجموع R ازدست‌رفته</th><th>هزینه دلاری ($)</th></tr></thead>
+                      <tbody id="mistakeTableBody"></tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div class="card">
+                  <div class="card-title"><span>🔥 پایشگر Tilt و سلامت دیتای ثبت‌شده</span></div>
+                  <div id="tiltSummary"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 3: ICT KILLZONES, DAYxHOUR HEATMAP & CALENDAR -->
+          <div id="tabTime" class="hidden">
+            <div id="timeEmpty"></div>
+            <div id="timeContent">
+              <div class="grid-2">
+                <div class="card">
+                  <div class="card-title">
+                    <span>📅 تقویم حرارتی ماهانه (Calendar PnL Heatmap)</span>
+                    <div style="display:flex;align-items:center;gap:6px">
+                      <button type="button" class="btn btn-sm" id="calPrevBtn">‹ ماه قبل</button>
+                      <b class="ltr" id="calMonthLabel" style="min-width:90px;text-align:center"></b>
+                      <button type="button" class="btn btn-sm" id="calNextBtn">ماه بعد ›</button>
+                    </div>
+                  </div>
+                  <div class="cal-grid" id="calendarGrid"></div>
+                </div>
+
+                <div class="card">
+                  <div class="card-title"><span>⚡ عملکرد به تفکیک کیل‌زون‌های نیویورک (ICT Killzones)</span></div>
+                  <div class="chart-box" style="height:215px"><canvas id="kzCanvas"></canvas></div>
+                  <div class="table-wrap" style="margin-top:8px">
+                    <table>
+                      <thead><tr><th>کیل‌زون (به وقت NY)</th><th>تعداد</th><th>وین‌ریت</th><th>مجموع R</th></tr></thead>
+                      <tbody id="kzTableBody"></tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-title">
+                  <span>🗺️ هیت‌مپ عملکرد روزهای هفته × ساعت نیویورک (مجموع R)</span>
+                  <span class="card-sub">ساعات طلایی و ساعات تله برای این دفترچه</span>
+                </div>
+                <div class="table-wrap" id="dayHourHeatmap"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 4: TRADES LOG & GALLERY -->
+          <div id="tabTrades" class="hidden">
+            <div class="filters-bar">
+              <input id="fltSearch" placeholder="جستجو نماد، یادداشت، #شماره..." style="min-width:175px">
+              <select id="fltPlan"><option value="">همه پلن‌ها</option></select>
+              <select id="fltDir">
+                <option value="">همه جهت‌ها</option>
+                <option value="long">خرید (Long)</option>
+                <option value="short">فروش (Short)</option>
+              </select>
+              <select id="fltResult">
+                <option value="">همه نتایج</option>
+                <option value="win">برد</option>
+                <option value="loss">باخت</option>
+                <option value="be">ریسک‌فری (BE)</option>
+              </select>
+              <select id="fltGrade">
+                <option value="">همه گریدها</option>
+                <option value="A+">A+</option>
+                <option value="A">A</option>
+                <option value="B">B</option>
+                <option value="C">C</option>
+              </select>
+              <select id="fltFlag">
+                <option value="">همه وضعیت‌ها</option>
+                <option value="slfix">نیاز به اصلاح SL اولیه</option>
+                <option value="mistake">دارای خطای رفتاری</option>
+                <option value="noimg">بدون تصویر چارت</option>
+              </select>
+              <div style="margin-right:auto;display:flex;gap:5px">
+                <button type="button" class="btn btn-sm" id="exportCsvBtn">📥 اکسل / CSV</button>
+                <button type="button" class="btn btn-sm" id="viewGalleryBtn">گالری چارت</button>
+                <button type="button" class="btn btn-sm" id="viewTableBtn">جدول فشرده</button>
+              </div>
+            </div>
+
+            <div id="tradesEmpty"></div>
+            <div id="tradesGallery" class="gallery-grid"></div>
+            <div id="tradesTableWrap" class="card hidden">
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>تاریخ</th>
+                      <th>#</th>
+                      <th>نماد</th>
+                      <th>جهت</th>
+                      <th>پلن</th>
+                      <th>گرید</th>
+                      <th>ورود → خروج</th>
+                      <th>SL اولیه</th>
+                      <th>نوع خروج</th>
+                      <th>R واقعی</th>
+                      <th>سود/زیان ($)</th>
+                      <th>وضعیت</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tradesTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 5: SETTINGS & ISOLATED BACKUP -->
+          <div id="tabSettings" class="hidden">
+            <div class="settings-grid-3">
+              <div class="card">
+                <div class="card-title"><span id="settingsTitle">⚙️ تنظیمات اختصاصی این دفترچه</span></div>
+                <div style="display:flex;flex-direction:column;gap:11px">
+                  <div class="field"><label>موجودی اولیه این حساب ($)</label><input id="setBalance" type="number" step="any" class="ltr"></div>
+                  <div class="field"><label>نماد پیش‌فرض</label><input id="setSymbol" class="ltr"></div>
+                  <div class="field"><label>کمیسیون پیش‌فرض ($)</label><input id="setComm" type="number" step="any" class="ltr"></div>
+                  <div class="field"><label>یادداشت این دفترچه</label><textarea id="setNotes" rows="2"></textarea></div>
+                  <button type="button" class="btn btn-primary" id="saveSettingsBtn">ذخیره تنظیمات این دفترچه</button>
+                </div>
+              </div>
+
+              <div class="card" style="border-color:rgba(56,189,248,0.35)">
+                <div class="card-title"><span>☁️ همگام‌سازی ابری گوگل درایو (اکستنشن ↔ PWA)</span></div>
+                <div style="display:flex;flex-direction:column;gap:10px">
+                  <p style="font-size:11.5px;color:var(--text-dim);line-height:1.6">
+                    تک‌کاربره و کاملاً خصوصی در اکانت گوگل خودتان. پیپر و ریپلی در دو فایل مجزا (<code>paper_trades.json</code> و <code>replay_trades.json</code>) و عکس چارت‌ها جداگانه داخل پوشه <code>KwanEdge_Cloud</code> ذخیره می‌شوند.
+                  </p>
+                  <div class="field">
+                    <label>لینک Web App اسکریپت گوگل (Google Apps Script URL)</label>
+                    <input id="syncUrlInput" class="ltr" placeholder="https://script.google.com/macros/s/.../exec">
+                  </div>
+                  <div class="field">
+                    <label>کلید امنیتی شخصی (SECRET_TOKEN)</label>
+                    <input id="syncTokenInput" type="password" class="ltr" placeholder="همان رمزی که در Code.gs گذاشتید">
+                  </div>
+                  <label style="display:flex;align-items:center;gap:7px;font-size:12px;cursor:pointer">
+                    <input type="checkbox" id="syncAutoToggle" checked style="accent-color:#38bdf8;width:15px;height:15px">
+                    <span>همگام‌سازی خودکار پس از هر ثبت/ویرایش/حذف معامله</span>
+                  </label>
+                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px">
+                    <button type="button" class="btn btn-primary btn-sm" id="syncSaveTestBtn">💾 ذخیره و تست اتصال</button>
+                    <button type="button" class="btn btn-sm" id="syncNowBtn">🔄 همگام‌سازی کامل</button>
+                  </div>
+                  <button type="button" class="btn btn-sm btn-danger" id="syncDisconnectBtn">قطع اتصال ابری (حفظ دیتای محلی)</button>
+                  <div id="syncSettingsStatus" class="sync-status-line">وضعیت: غیرفعال (داده‌ها فقط محلی ذخیره می‌شوند)</div>
+                </div>
+              </div>
+
+
+              <div class="card">
+                <div class="card-title"><span>💾 بکاپ، Smart Merge، اکسل و پاکسازی مستقل</span></div>
+                <p style="font-size:12.5px;color:var(--text-dim);margin-bottom:13px">
+                  تمام عملیات این بخش فقط روی <b id="backupWsName">این محیط</b> اعمال می‌شود و به دیتابیس محیط دیگر هیچ دستوری نمی‌زند.
+                </p>
+                <div style="display:flex;flex-direction:column;gap:9px">
+                  <button type="button" class="btn" id="exportWsBtn">⬇️ دانلود بکاپ کامل JSON (همراه عکس چارت‌های این محیط)</button>
+                  <button type="button" class="btn" id="exportWsCsvBtn">📊 دانلود خروجی اکسل / CSV فارسی این محیط</button>
+                  <label class="btn" style="justify-content:center;cursor:pointer">
+                    ⬆️ بازیابی / ایمپورت هوشمند (Smart Merge بدون تکرار)
+                    <input type="file" id="importWsInput" accept=".json,application/json" hidden>
+                  </label>
+                  <button type="button" class="btn btn-warn" id="loadSampleWsBtn">🧪 بارگذاری داده‌های نمونه تستی برای این محیط</button>
+                  <hr style="border:none;border-top:1px solid var(--border);margin:4px 0">
+                  <button type="button" class="btn btn-danger" id="clearWsBtn">🗑️ پاکسازی کامل معاملات و عکس‌ها فقط در این محیط</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </section>
+
+        <!-- ============ COMPARE VIEW (Side-by-Side Read-Only, NO Merging) ============ -->
+        <section id="compareView" class="hidden">
+          <div class="card card-glass" style="margin-bottom:15px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px">
+            <div>
+              <h3 style="font-size:16px">⚖️ مقایسه کنار هم: ریپلی بک‌تست در برابر پیپر لایو</h3>
+              <p style="font-size:12.5px;color:var(--text-dim)">دیتابیس‌ها کاملاً جدا می‌مانند؛ این صفحه فقط اختلاف دقت و امید ریاضی هر پلن را بین بک‌تست و لایو نشان می‌دهد.</p>
+            </div>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer">
+              <input type="checkbox" id="cmpOnlyFollowed" style="accent-color:#a78bfa">
+              <span>فقط معاملات مطابق قوانین پلن</span>
+            </label>
+          </div>
+          <div class="grid-eq" id="compareCards"></div>
+          <div class="card">
+            <div class="card-title"><span>📊 مقایسه پلن به پلن (ریپلی بک‌تست vs پیپر لایو)</span></div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>پلن معاملاتی</th>
+                    <th>تعداد ریپلی</th>
+                    <th>وین‌ریت ریپلی</th>
+                    <th>امید ریاضی ریپلی</th>
+                    <th>تعداد پیپر</th>
+                    <th>وین‌ریت پیپر</th>
+                    <th>امید ریاضی پیپر</th>
+                    <th>اختلاف وین‌ریت (لایو − بک‌تست)</th>
+                  </tr>
+                </thead>
+                <tbody id="comparePlanBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+      </main>
+    </div>
+
+    <!-- Mobile Bottom Navigation (for responsive / PWA) -->
+    <nav class="mobile-bottom-bar" id="mobileBottomBar">
+      <button type="button" data-tab="dashboard" class="active">📊<span>داشبورد</span></button>
+      <button type="button" data-tab="quant">🔬<span>کوانت</span></button>
+      <button type="button" data-tab="time">🕒<span>زمان</span></button>
+      <button type="button" data-tab="trades">🖼️<span>معاملات</span></button>
+      <button type="button" data-tab="settings">⚙️<span>تنظیمات</span></button>
+    </nav>
+  </div>
+
+  <!-- ================= MODAL: ADD / EDIT TRADE (ONE-CLICK PILLS) ================= -->
+  <div id="tradeModal" class="modal-backdrop hidden">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="tradeModalTitle">ثبت معامله دستی</h3>
+        <button type="button" class="btn btn-sm" id="closeTradeModal">×</button>
+      </div>
+      <div class="modal-body">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
+          <div id="tmWsNotice" class="badge" style="padding:5px 10px;background:var(--ws-soft);color:var(--ws);border:1px solid var(--ws-border)"></div>
+          <button type="button" class="btn btn-sm" id="tmGoChartyfiBtn">⚡ دریافت خودکار از چارتیفای ↗</button>
+        </div>
+
+        <div id="tmTrailWarn" class="warn-alert hidden">
+          ⚠️ حد ضرر اولیه باید برای محاسبه صحیح <b>1R</b> در سمت ضرر معامله قرار گیرد.
+        </div>
+
+        <!-- Quick Pills: Plan + Direction -->
+        <div>
+          <label style="font-size:11.5px;color:var(--text-dim);display:block;margin-bottom:5px">انتخاب پلن معاملاتی</label>
+          <div class="pill-row" id="tmPlanPills"></div>
+        </div>
+
+        <div class="form-grid-4">
+          <div class="field"><label>نماد</label><input id="tmSymbol" class="ltr"></div>
+          <div class="field">
+            <label>جهت معامله</label>
+            <div class="pill-row" id="tmDirPills">
+              <button type="button" class="seg-pill active" data-val="long">خرید</button>
+              <button type="button" class="seg-pill" data-val="short">فروش</button>
+            </div>
+          </div>
+          <div class="field"><label>حجم کل (لات)</label><input id="tmQty" type="number" step="any" class="ltr" value="1"></div>
+          <div class="field"><label>تاریخ کندل / معامله</label><input id="tmDate" type="date" class="ltr"></div>
+        </div>
+
+        <div class="form-grid-4">
+          <div class="field"><label>قیمت ورود (Entry)</label><input id="tmEntry" type="number" step="any" class="ltr"></div>
+          <div class="field"><label>حد ضرر اولیه (مبنای 1R)</label><input id="tmInitSl" type="number" step="any" class="ltr"></div>
+          <div class="field"><label>حد سود پلن (TP)</label><input id="tmTp" type="number" step="any" class="ltr"></div>
+          <div class="field"><label>استاپ تریل‌شده</label><input id="tmTrailSl" type="number" step="any" class="ltr" placeholder="اختیاری"></div>
+        </div>
+
+        <div class="r-summary-box">
+          <div><div class="lbl">ریسک اولیه (1R)</div><div class="val num" id="tmRiskPts">—</div></div>
+          <div><div class="lbl">میانگین وزنی خروج</div><div class="val num" id="tmAvgExit">—</div></div>
+          <div><div class="lbl">R:R هدف پلن</div><div class="val num" id="tmPlannedR" style="color:#38bdf8">—</div></div>
+          <div><div class="lbl">R واقعی نهایی</div><div class="val num" id="tmRealizedR">—</div></div>
+        </div>
+
+        <div class="form-grid-3">
+          <div class="field"><label>سود/زیان خالص ($)</label><input id="tmPnl" type="number" step="any" class="ltr"></div>
+          <div class="field"><label>ساعت ورود (NY — اختیاری)</label><input id="tmEntryTime" class="ltr" placeholder="2026-12-21 09:36:00"></div>
+          <div class="field"><label>مدت معامله / تایم‌فریم</label><input id="tmDuration" class="ltr" placeholder="مثلاً 2m 48s | 1m"></div>
+        </div>
+
+        <!-- Segmented Pills: Exit Type & Counterfactual Set & Forget -->
+        <div>
+          <label style="font-size:11.5px;color:var(--text-dim);display:block;margin-bottom:5px">نوع خروج</label>
+          <div class="pill-row" id="tmExitPills"></div>
+        </div>
+
+        <div class="form-grid-2">
+          <div>
+            <label style="font-size:11.5px;color:var(--text-dim);display:block;margin-bottom:5px">آیا قیمت نهایتاً به TP اولیه رسید؟ (تحلیل Set &amp; Forget)</label>
+            <div class="pill-row" id="tmReachedTpPills">
+              <button type="button" class="seg-pill active" data-val="unknown">نامشخص</button>
+              <button type="button" class="seg-pill" data-val="yes">بله، رسید</button>
+              <button type="button" class="seg-pill" data-val="no">خیر، برگشت</button>
+            </div>
+          </div>
+          <div>
+            <label style="font-size:11.5px;color:var(--text-dim);display:block;margin-bottom:5px">کیل‌زون (به وقت نیویورک)</label>
+            <select id="tmKillzone" style="width:100%;background:var(--bg-input);color:#fff;border:1px solid var(--border-metal);border-radius:9px;padding:7px 9px;font-size:12px">
+              <option value="NY AM Killzone (8:30-11)">NY AM Killzone (8:30-11)</option>
+              <option value="Silver Bullet (10-11)">Silver Bullet (10-11)</option>
+              <option value="London Open (02-05)">London Open (02-05)</option>
+              <option value="NY Lunch (12-13:30)">NY Lunch (12-13:30)</option>
+              <option value="NY PM (13:30-16)">NY PM (13:30-16)</option>
+              <option value="Asian Range (20-01)">Asian Range (20-01)</option>
+              <option value="Off-Session">Off-Session</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Accordion: Partial Exits -->
+        <details class="accordion" open>
+          <summary>
+            <span>📐 پله‌های خروج (تک‌پله یا خروج چندمرحله‌ای بر اساس لات)</span>
+            <span id="legsQtyInfo" style="font-size:11px;font-weight:400;color:var(--text-dim)"></span>
+          </summary>
+          <div class="accordion-body">
+            <div id="legsContainer" style="display:flex;flex-direction:column;gap:7px"></div>
+            <button type="button" class="btn btn-sm" id="addLegBtn" style="width:fit-content">+ افزودن پله خروج</button>
+          </div>
+        </details>
+
+        <!-- Accordion: Plan Playbook Checklist (Auto A+/A/B/C Grade) -->
+        <details class="accordion">
+          <summary>
+            <span>✅ چک‌لیست کیفیت ستاپ (گریدبندی خودکار A+ / A / B / C)</span>
+            <span id="tmGradeBadge" class="badge badge-grade"></span>
+          </summary>
+          <div class="accordion-body" id="tmChecklistBox"></div>
+        </details>
+
+        <!-- Accordion: Behavioral Mistake Tags -->
+        <details class="accordion">
+          <summary>
+            <span>🧠 خطاهای رفتاری و انضباط اجرایی</span>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:500" id="tmFollowedLabel">
+              <input type="checkbox" id="tmFollowed" checked style="accent-color:var(--ws)">
+              <span>مطابق کامل قوانین پلن</span>
+            </label>
+          </summary>
+          <div class="accordion-body">
+            <div class="pill-row" id="tmMistakePills"></div>
+          </div>
+        </details>
+
+        <!-- Multi-Image Upload / Paste (up to 3 labeled charts!) -->
+        <div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+            <label style="font-size:11.5px;color:var(--text-dim)">📸 تصاویر چارت (روی هر کادر کلیک یا Ctrl+V بزنید — ذخیره سبک با WebP)</label>
+          </div>
+          <div class="img-slots" id="tmImgSlots"></div>
+          <input type="file" id="tmImgFile" accept="image/*" hidden>
+        </div>
+
+        <div class="field"><label>یادداشت تحلیلی</label><textarea id="tmNotes" rows="2" placeholder="شرح ورود، دلیل تریل، وضعیت ذهنی یا درس معامله..."></textarea></div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn" id="cancelTradeModal">انصراف</button>
+        <button type="button" class="btn btn-primary" id="saveTradeBtn">ذخیره معامله</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: CINEMATIC CHART REVIEWER & ANNOTATOR ================= -->
+  <div id="reviewerModal" class="modal-backdrop hidden">
+    <div class="modal modal-xl">
+      <div class="modal-head">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn btn-sm" id="revPrevBtn" title="معامله قبلی (→)">→ قبلی</button>
+          <span class="num" id="revCounter" style="font-size:12px;color:var(--text-dim)">1 / 1</span>
+          <button type="button" class="btn btn-sm" id="revNextBtn" title="معامله بعدی (←)">بعدی ←</button>
+          <h3 id="revTitle" style="margin-right:8px">جزئیات معامله</h3>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button type="button" class="btn btn-sm" id="revMoveWsBtn">⇄ انتقال محیط</button>
+          <button type="button" class="btn btn-sm" id="revEditBtn">✏️ ویرایش کامل</button>
+          <button type="button" class="btn btn-sm btn-danger" id="revDeleteBtn">حذف</button>
+          <button type="button" class="btn btn-sm" id="closeReviewerModal">×</button>
+        </div>
+      </div>
+
+      <div class="modal-body" style="overflow:hidden">
+        <div class="rev-layout">
+          <!-- Stage + Annotator Toolbar -->
+          <div class="rev-stage-col">
+            <div class="rev-toolbar">
+              <div class="pill-row" id="revImgTabs"></div>
+              <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">
+                <button type="button" class="btn btn-sm" id="revZoomOut" title="کوچک‌نمایی">−</button>
+                <span class="num" id="revZoomLbl" style="font-size:11.5px;min-width:42px;text-align:center">100%</span>
+                <button type="button" class="btn btn-sm" id="revZoomIn" title="بزرگ‌نمایی">+</button>
+                <button type="button" class="btn btn-sm" id="revZoomReset">ریست</button>
+                <span style="color:var(--border-metal)">|</span>
+                <button type="button" class="btn btn-sm" data-tool="pan" id="toolPanBtn">✋ جابه‌جایی</button>
+                <button type="button" class="btn btn-sm" data-tool="arrow" id="toolArrowBtn">↗ فلش</button>
+                <button type="button" class="btn btn-sm" data-tool="box" id="toolBoxBtn">▢ باکس</button>
+                <button type="button" class="btn btn-sm" data-tool="text" id="toolTextBtn">T متن</button>
+                <input type="color" id="annColor" value="#10b981" title="رنگ حاشیه‌نویسی" style="width:26px;height:26px;border:none;background:transparent;cursor:pointer">
+                <button type="button" class="btn btn-sm" id="annUndoBtn">↶</button>
+                <button type="button" class="btn btn-primary btn-sm hidden" id="annSaveBtn">💾 ذخیره روی چارت</button>
+              </div>
+            </div>
+            <div class="rev-viewport" id="revViewport">
+              <canvas id="revCanvas"></canvas>
+              <div id="revNoImg" style="color:var(--text-muted);font-size:13px" class="hidden">تصویر چارت ثبت نشده (از دکمه ویرایش می‌توانید Ctrl+V بزنید)</div>
+            </div>
+          </div>
+
+          <!-- Side Info + Inline SL Editor + Quick Set&Forget Toggle -->
+          <div class="rev-side">
+            <div class="inline-sl-box">
+              <div style="font-size:12px;font-weight:700;color:#fde68a">⚡ اصلاح سریع حد ضرر اولیه (SL) و Set &amp; Forget</div>
+              <div style="display:flex;gap:6px">
+                <input id="quickSlInput" type="number" step="any" class="ltr" placeholder="حد ضرر اولیه"
+                  style="flex:1;background:#0a101d;border:1px solid rgba(245,158,11,0.5);color:#fff;padding:6px 9px;border-radius:8px;font-size:12.5px">
+                <button type="button" class="btn btn-warn btn-sm" id="quickSlSaveBtn">اعمال</button>
+              </div>
+              <div id="quickSlPreview" style="font-size:11px;color:#fde68a"></div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding-top:6px;border-top:1px solid rgba(245,158,11,0.2)">
+                <span style="font-size:11px;color:#e2e8f0">آیا قیمت به TP اولیه رسید؟</span>
+                <div class="pill-row" id="revSfPills">
+                  <button type="button" class="seg-pill" data-val="yes" style="padding:3px 7px;font-size:10.5px">بله</button>
+                  <button type="button" class="seg-pill" data-val="no" style="padding:3px 7px;font-size:10.5px">خیر</button>
+                  <button type="button" class="seg-pill" data-val="unknown" style="padding:3px 7px;font-size:10.5px">نامشخص</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="revInfoCard" class="card" style="padding:12px"></div>
+            <div id="revLegsCard" class="card hidden" style="padding:12px"></div>
+            <div id="revNotesCard" class="card" style="padding:12px;font-size:12.5px;color:var(--text-dim)"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: PLAN PLAYBOOK & CHECKLIST MANAGER ================= -->
+  <div id="plansModal" class="modal-backdrop hidden">
+    <div class="modal modal-sm">
+      <div class="modal-head">
+        <h3>📋 مدیریت ۵ پلن و چک‌لیست کیفیت (Playbook)</h3>
+        <button type="button" class="btn btn-sm" id="closePlansModal">×</button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size:12px;color:var(--text-dim)">برای هر پلن می‌توانید شروط چک‌لیست را (در خطوط جداگانه) تنظیم کنید تا معاملات خودکار گرید <b>A+ / A / B / C</b> بگیرند.</p>
+        <div id="plansList" style="display:flex;flex-direction:column;gap:10px"></div>
+        <button type="button" class="btn btn-sm" id="addPlanRowBtn" style="width:fit-content">+ افزودن پلن جدید</button>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn" id="cancelPlansModal">بستن</button>
+        <button type="button" class="btn btn-primary" id="savePlansBtn">ذخیره پلن‌ها و چک‌لیست‌ها</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="db.js"></script>
+  <script src="analytics.js"></script>
+  <script src="charts.js"></script>
+  <script src="reviewer.js"></script>
+  <script src="sync.js"></script>
+  <script src="app.js"></script>
+  <script src="sw-register.js"></script>
+</body>
+</html>
