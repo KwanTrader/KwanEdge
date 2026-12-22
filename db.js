@@ -5,7 +5,7 @@ window.KE = window.KE || {};
   'use strict';
 
   const DB_NAME = 'KwanEdgeDB';
-  const APP_VERSION = '2.1.0';
+  const APP_VERSION = '2.2.0';
   const DB_VERSION = 2;
 
   const DEFAULT_PLANS = [
@@ -34,6 +34,12 @@ window.KE = window.KE || {};
       desc: 'میتیگیشن روی Order Block همراه با تأییدیه',
       checklist: ['هم‌جهت با بایاس تایم‌فریم بالا (HTF)', 'تست دقیق بدنه یا ۵۰٪ اردر بلاک', 'داخل کیل‌زون معتبر', 'تأییدیه ورود بدون عجله']
     }
+  ];
+
+  const DEFAULT_SESSIONS = [
+    { id: 'sess-morning', name: 'سشن صبح', start: '09:30', end: '12:00', color: '#10B981' },
+    { id: 'sess-macro-1', name: 'ماکرو تایم ۱', start: '09:50', end: '10:10', color: '#F59E0B' },
+    { id: 'sess-macro-2', name: 'ماکرو تایم ۲', start: '10:50', end: '11:10', color: '#38BDF8' }
   ];
 
   const DEFAULT_SETTINGS = {
@@ -364,7 +370,7 @@ window.KE = window.KE || {};
   }
 
   // Export workspace JSON (includes all images for that workspace only!)
-  async function exportWorkspaceJSON(ws, plans, wsSettings) {
+  async function exportWorkspaceJSON(ws, plans, wsSettings, sessions) {
     const trades = await getAll(getStoreName(ws));
     const images = {};
     for (const tr of trades) {
@@ -380,6 +386,7 @@ window.KE = window.KE || {};
       exportedAt: new Date().toISOString(),
       settings: wsSettings,
       plans,
+      sessions: sessions || DEFAULT_SESSIONS,
       trades,
       images
     };
@@ -418,9 +425,9 @@ window.KE = window.KE || {};
   }
 
   // UTF-8 BOM CSV Export for Excel
-  function buildCSV(trades, plansMap) {
+  function buildCSV(trades, plansMap, sessionsList) {
     const headers = [
-      'تاریخ', 'شماره', 'محیط', 'نماد', 'جهت', 'پلن', 'گرید', 'ساعت ورود (NY)', 'کیل‌زون', 'مدت معامله',
+      'تاریخ', 'شماره', 'محیط', 'نماد', 'جهت', 'پلن‌ها', 'گرید', 'ساعت ورود (NY)', 'سشن‌ها / ماکرو', 'مدت معامله',
       'حجم', 'ورود', 'خروج', 'حد ضرر اولیه', 'استاپ تریل‌شده', 'حد سود (TP)',
       'R هدف', 'R واقعی', 'سود/زیان ($)', 'نوع خروج', 'رسیدن به TP اولیه', 'مطابق قوانین', 'خطاهای رفتاری', 'یادداشت'
     ];
@@ -428,13 +435,19 @@ window.KE = window.KE || {};
       const s = String(v ?? '').replace(/"/g, '""');
       return `"${s}"`;
     };
+    const sessMap = new Map((sessionsList || DEFAULT_SESSIONS).map((s) => [s.id, s.name]));
     const rows = [headers.map(escCsv).join(',')];
     for (const t of trades) {
-      const pName = plansMap.get(t.planId)?.name || 'بدون پلن';
+      const pids = (Array.isArray(t.planIds) && t.planIds.length) ? t.planIds : (t.planId ? [t.planId] : []);
+      const pName = pids.map((id) => plansMap.get(id)?.name || id).filter(Boolean).join(' + ') || 'بدون پلن';
+      const sids = Array.isArray(t.sessionIds) ? t.sessionIds : [];
+      const sName = sids.length
+        ? sids.map((id) => sessMap.get(id) || id).filter(Boolean).join(' + ')
+        : (t.killzone || t.session || 'خارج از سشن');
       rows.push([
         t.date || '', t.tradeNo || '', t.workspace === 'replay' ? 'ریپلی (بک‌تست)' : 'پیپر (لایو)',
         t.symbol || '', t.direction === 'short' ? 'فروش' : 'خرید', pName, t.grade || '',
-        t.entryTime || '', t.killzone || t.session || '', t.duration || '',
+        t.entryTime || '', sName, t.duration || '',
         t.qty ?? '', t.entry ?? '', t.exit ?? '', t.initialSl ?? '', t.trailingSl ?? '', t.tp ?? '',
         Number.isFinite(t.plannedR) ? t.plannedR.toFixed(2) : '',
         Number.isFinite(t.realizedR) ? t.realizedR.toFixed(2) : '',
@@ -473,7 +486,7 @@ window.KE = window.KE || {};
   }
 
   window.KE.DB = {
-    APP_VERSION, DEFAULT_PLANS, DEFAULT_SETTINGS,
+    APP_VERSION, DEFAULT_PLANS, DEFAULT_SESSIONS, DEFAULT_SETTINGS,
     openDB, migrateV1ToV2, getStoreName, getAll, getOne, putOne, deleteOne,
     getMeta, putMeta, getImageDataUrl, getImagesForTrade, saveImageRecord,
     saveTradeWithImages, deleteTradeCascade, moveTradeWorkspace, clearWorkspaceCascade,

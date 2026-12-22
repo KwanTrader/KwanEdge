@@ -1,7 +1,7 @@
 {
   "name": "KwanEdge",
   "short_name": "KwanEdge",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "داشبورد مستقل پیپر تریدینگ و ریپلی تریدینگ متصل به Google Drive",
   "start_url": "./index.html",
   "scope": "./",

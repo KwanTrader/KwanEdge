@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>KwanEdge v2.1.0 — ژورنال معاملاتی پیپر و ریپلی</title>
+  <title>KwanEdge v2.2.0</title>
   <meta name="theme-color" content="#080c15">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -22,7 +22,7 @@
       <img src="./icons/logo.png" alt="KwanEdge">
       <div style="display:flex;align-items:center;gap:8px">
         <h1>KwanEdge</h1>
-        <span class="hub-version-tag ltr" id="hubVersionTag">v2.1.0</span>
+        <span class="hub-version-tag ltr" id="hubVersionTag">v2.2.0</span>
       </div>
       <p>دو دفترچه و دیتابیس کاملاً مستقل برای پیپر تریدینگ (لایو) و ریپلی تریدینگ (بک‌تست) — با موتور تحلیل استاپ تریل‌شده، کیل‌زون‌های NY و مرورگر سینمایی چارت.</p>
     </div>
@@ -68,7 +68,7 @@
         <div class="sb-brand-left" id="goHubBtn" title="بازگشت به صفحه انتخاب محیط">
           <img src="./icons/logo.png" alt="KwanEdge">
           <div class="sb-hide">
-            <div class="sb-brand-title">KwanEdge <span class="ver-badge" id="sbVerBadge">v2.1.0</span></div>
+            <div class="sb-brand-title">KwanEdge <span class="ver-badge" id="sbVerBadge">v2.2.0</span></div>
             <div class="sb-brand-sub" id="sbWsSub">پیپر تریدینگ</div>
           </div>
         </div>
@@ -94,13 +94,14 @@
       <nav class="sb-nav" id="sbNav">
         <button type="button" class="sb-nav-btn active" data-tab="dashboard">📊 <span class="sb-hide">داشبورد و پلن‌ها</span></button>
         <button type="button" class="sb-nav-btn" data-tab="quant">🔬 <span class="sb-hide">تحلیل کوانت و تریل</span></button>
-        <button type="button" class="sb-nav-btn" data-tab="time">🕒 <span class="sb-hide">کیل‌زون و تقویم</span></button>
+        <button type="button" class="sb-nav-btn" data-tab="time">🕒 <span class="sb-hide">سشن‌ها و تقویم</span></button>
         <button type="button" class="sb-nav-btn" data-tab="trades">🖼️ <span class="sb-hide">معاملات و چارت‌ها</span></button>
         <button type="button" class="sb-nav-btn" data-tab="settings">⚙️ <span class="sb-hide">تنظیمات و بکاپ</span></button>
       </nav>
 
       <div class="sb-footer">
-        <button type="button" class="btn btn-sm" id="openPlansBtn" style="justify-content:center">📋 <span class="sb-hide">پلی‌بوک و ۵ پلن</span></button>
+        <button type="button" class="btn btn-sm" id="openPlansBtn" style="justify-content:center">📋 <span class="sb-hide">پلی‌بوک و پلن‌ها</span></button>
+        <button type="button" class="btn btn-sm" id="openSessionsBtn" style="justify-content:center">🕒 <span class="sb-hide">مدیریت سشن‌ها</span></button>
       </div>
     </aside>
 
@@ -110,7 +111,7 @@
         <div class="topbar-title">
           <span id="topWsIndicator"></span>
           <h2 id="topWsHeading">دفترچه پیپر تریدینگ (لایو)</h2>
-          <span class="ver-badge" id="topVerBadge">v2.1.0</span>
+          <span class="ver-badge" id="topVerBadge">v2.2.0</span>
           <span class="badge" id="wsBalanceBadge" style="background:rgba(8,12,21,0.8);border:1px solid var(--ws-border)">موجودی: $20,000.00</span>
         </div>
 
@@ -169,6 +170,29 @@
                       </tr>
                     </thead>
                     <tbody id="planMatrixBody"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="card hidden" id="planComboCard" style="margin-bottom:15px">
+                <div class="card-title">
+                  <span>🔗 عملکرد ترکیب‌های هم‌زمان پلن‌ها (Confluence)</span>
+                  <span class="card-sub">معاملاتی که هم‌زمان از ۲ یا چند پلن استفاده کرده‌اند</span>
+                </div>
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>ترکیب پلن‌ها</th>
+                        <th>تعداد</th>
+                        <th>برد / باخت / BE</th>
+                        <th>وین‌ریت</th>
+                        <th>امید ریاضی (R)</th>
+                        <th>مجموع R</th>
+                        <th>سود/زیان ($)</th>
+                      </tr>
+                    </thead>
+                    <tbody id="planComboBody"></tbody>
                   </table>
                 </div>
               </div>
@@ -280,11 +304,14 @@
                 </div>
 
                 <div class="card">
-                  <div class="card-title"><span>⚡ عملکرد به تفکیک کیل‌زون‌های نیویورک (ICT Killzones)</span></div>
+                  <div class="card-title">
+                    <span>⚡ عملکرد سشن‌ها و ماکروها (وقت نیویورک)</span>
+                    <button type="button" class="btn btn-sm" id="timeOpenSessionsBtn">⚙️ ویرایش سشن‌ها</button>
+                  </div>
                   <div class="chart-box" style="height:215px"><canvas id="kzCanvas"></canvas></div>
                   <div class="table-wrap" style="margin-top:8px">
                     <table>
-                      <thead><tr><th>کیل‌زون (به وقت NY)</th><th>تعداد</th><th>وین‌ریت</th><th>مجموع R</th></tr></thead>
+                      <thead><tr><th>سشن / ماکرو (NY)</th><th>بازه</th><th>تعداد</th><th>وین‌ریت</th><th>امید ریاضی</th><th>مجموع R</th></tr></thead>
                       <tbody id="kzTableBody"></tbody>
                     </table>
                   </div>
@@ -306,6 +333,7 @@
             <div class="filters-bar">
               <input id="fltSearch" placeholder="جستجو نماد، یادداشت، #شماره..." style="min-width:175px">
               <select id="fltPlan"><option value="">همه پلن‌ها</option></select>
+              <select id="fltSession"><option value="">همه سشن‌ها</option></select>
               <select id="fltDir">
                 <option value="">همه جهت‌ها</option>
                 <option value="long">خرید (Long)</option>
@@ -493,9 +521,12 @@
           ⚠️ حد ضرر اولیه باید برای محاسبه صحیح <b>1R</b> در سمت ضرر معامله قرار گیرد.
         </div>
 
-        <!-- Quick Pills: Plan + Direction -->
+        <!-- Quick Pills: Multi-Plan Selection -->
         <div>
-          <label style="font-size:11.5px;color:var(--text-dim);display:block;margin-bottom:5px">انتخاب پلن معاملاتی</label>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">
+            <label style="font-size:11.5px;color:var(--text-dim)">انتخاب پلن معاملاتی (امکان انتخاب چند پلن هم‌زمان)</label>
+            <span id="tmPlanCount" style="font-size:11px;color:var(--ws);font-weight:700"></span>
+          </div>
           <div class="pill-row" id="tmPlanPills"></div>
         </div>
 
@@ -548,16 +579,11 @@
             </div>
           </div>
           <div>
-            <label style="font-size:11.5px;color:var(--text-dim);display:block;margin-bottom:5px">کیل‌زون (به وقت نیویورک)</label>
-            <select id="tmKillzone" style="width:100%;background:var(--bg-input);color:#fff;border:1px solid var(--border-metal);border-radius:9px;padding:7px 9px;font-size:12px">
-              <option value="NY AM Killzone (8:30-11)">NY AM Killzone (8:30-11)</option>
-              <option value="Silver Bullet (10-11)">Silver Bullet (10-11)</option>
-              <option value="London Open (02-05)">London Open (02-05)</option>
-              <option value="NY Lunch (12-13:30)">NY Lunch (12-13:30)</option>
-              <option value="NY PM (13:30-16)">NY PM (13:30-16)</option>
-              <option value="Asian Range (20-01)">Asian Range (20-01)</option>
-              <option value="Off-Session">Off-Session</option>
-            </select>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">
+              <label style="font-size:11.5px;color:var(--text-dim)">سشن / ماکرو (به وقت NY — انتخاب چندگانه)</label>
+              <button type="button" class="btn btn-sm" id="tmAutoSessBtn" style="padding:2px 7px;font-size:10.5px">تشخیص از ساعت</button>
+            </div>
+            <div class="pill-row" id="tmSessionPills"></div>
           </div>
         </div>
 
@@ -632,28 +658,53 @@
         </div>
       </div>
 
-      <div class="modal-body" style="overflow:hidden">
+      <div class="modal-body rev-modal-body">
         <div class="rev-layout">
-          <!-- Stage + Annotator Toolbar -->
+          <!-- Stage + Fixed 2-Row Annotator Toolbar -->
           <div class="rev-stage-col">
             <div class="rev-toolbar">
-              <div class="pill-row" id="revImgTabs"></div>
-              <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">
-                <button type="button" class="btn btn-sm" id="revZoomOut" title="کوچک‌نمایی">−</button>
-                <span class="num" id="revZoomLbl" style="font-size:11.5px;min-width:42px;text-align:center">100%</span>
-                <button type="button" class="btn btn-sm" id="revZoomIn" title="بزرگ‌نمایی">+</button>
-                <button type="button" class="btn btn-sm" id="revZoomReset">ریست</button>
-                <span style="color:var(--border-metal)">|</span>
-                <button type="button" class="btn btn-sm" data-tool="pan" id="toolPanBtn">✋ جابه‌جایی</button>
-                <button type="button" class="btn btn-sm" data-tool="arrow" id="toolArrowBtn">↗ فلش</button>
-                <button type="button" class="btn btn-sm" data-tool="box" id="toolBoxBtn">▢ باکس</button>
-                <button type="button" class="btn btn-sm" data-tool="text" id="toolTextBtn">T متن</button>
-                <input type="color" id="annColor" value="#10b981" title="رنگ حاشیه‌نویسی" style="width:26px;height:26px;border:none;background:transparent;cursor:pointer">
-                <button type="button" class="btn btn-sm" id="annUndoBtn">↶</button>
-                <button type="button" class="btn btn-primary btn-sm hidden" id="annSaveBtn">💾 ذخیره روی چارت</button>
+              <div class="rev-toolbar-row">
+                <div class="pill-row" id="revImgTabs"></div>
+                <div class="rev-tools-group">
+                  <button type="button" class="btn btn-sm" id="revZoomOut" title="کوچک‌نمایی">−</button>
+                  <span class="num" id="revZoomLbl" style="font-size:11.5px;min-width:42px;text-align:center">100%</span>
+                  <button type="button" class="btn btn-sm" id="revZoomIn" title="بزرگ‌نمایی">+</button>
+                  <button type="button" class="btn btn-sm" id="revZoomReset">فیت صفحه</button>
+                </div>
+              </div>
+              <div class="rev-toolbar-row" style="border-top:1px solid var(--border);padding-top:6px">
+                <div class="rev-tools-group">
+                  <button type="button" class="btn btn-sm" data-tool="pan" id="toolPanBtn">✋ جابه‌جایی</button>
+                  <button type="button" class="btn btn-sm" data-tool="arrow" id="toolArrowBtn">↗ فلش</button>
+                  <button type="button" class="btn btn-sm" data-tool="box" id="toolBoxBtn">▢ باکس</button>
+                  <button type="button" class="btn btn-sm" data-tool="hline" id="toolHlineBtn">━ خط تراز</button>
+                  <button type="button" class="btn btn-sm" data-tool="pen" id="toolPenBtn">✎ قلم</button>
+                  <button type="button" class="btn btn-sm" data-tool="text" id="toolTextBtn">T متن</button>
+                </div>
+                <div class="rev-tools-group">
+                  <button type="button" class="ann-swatch active" data-color="#10b981" style="background:#10b981" title="سبز"></button>
+                  <button type="button" class="ann-swatch" data-color="#f43f5e" style="background:#f43f5e" title="قرمز"></button>
+                  <button type="button" class="ann-swatch" data-color="#f59e0b" style="background:#f59e0b" title="زرد/نارنجی"></button>
+                  <button type="button" class="ann-swatch" data-color="#38bdf8" style="background:#38bdf8" title="آبی"></button>
+                  <input type="color" id="annColor" value="#10b981" title="رنگ دلخواه" style="width:24px;height:24px;border:none;background:transparent;cursor:pointer">
+                  <select id="annWidthSel" class="rev-width-sel" title="ضخامت خط">
+                    <option value="2">نازک</option>
+                    <option value="3.5" selected>متوسط</option>
+                    <option value="6">ضخیم</option>
+                  </select>
+                  <span class="rev-tool-sep"></span>
+                  <button type="button" class="btn btn-sm" id="annUndoBtn" title="واگرد (Ctrl+Z)">↶</button>
+                  <button type="button" class="btn btn-sm" id="annClearBtn" title="پاک کردن تمام ترسیم‌ها">🗑</button>
+                  <button type="button" class="btn btn-primary btn-sm hidden" id="annSaveBtn">💾 ذخیره روی چارت</button>
+                </div>
               </div>
             </div>
             <div class="rev-viewport" id="revViewport">
+              <div id="revTextBar" class="rev-text-bar hidden">
+                <input type="text" id="revTextInput" placeholder="متن یادداشت روی چارت (Enter)...">
+                <button type="button" class="btn btn-primary btn-sm" id="revTextOkBtn">ثبت</button>
+                <button type="button" class="btn btn-sm" id="revTextCancelBtn">×</button>
+              </div>
               <canvas id="revCanvas"></canvas>
               <div id="revNoImg" style="color:var(--text-muted);font-size:13px" class="hidden">تصویر چارت ثبت نشده (از دکمه ویرایش می‌توانید Ctrl+V بزنید)</div>
             </div>
@@ -703,6 +754,32 @@
       <div class="modal-foot">
         <button type="button" class="btn" id="cancelPlansModal">بستن</button>
         <button type="button" class="btn btn-primary" id="savePlansBtn">ذخیره پلن‌ها و چک‌لیست‌ها</button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ================= MODAL: CUSTOM NY SESSIONS MANAGER ================= -->
+  <div id="sessionsModal" class="modal-backdrop hidden">
+    <div class="modal modal-sm">
+      <div class="modal-head">
+        <h3>🕒 مدیریت سشن‌ها و ماکروها (وقت نیویورک — NY)</h3>
+        <button type="button" class="btn btn-sm" id="closeSessionsModal">×</button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size:12px;color:var(--text-dim);line-height:1.6">
+          تمام بازه‌های زیر بر اساس ساعت <b>America/New_York</b> بررسی می‌شوند. اگر دو بازه همپوشانی داشته باشند (مثلاً <b>ماکرو تایم</b> داخل <b>سشن صبح</b>)، معامله به صورت خودکار <b>هر دو تگ</b> را دریافت می‌کند.
+        </p>
+        <div id="sessionsList" style="display:flex;flex-direction:column;gap:8px"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
+          <button type="button" class="btn btn-sm" id="addSessionRowBtn">+ افزودن سشن جدید</button>
+          <button type="button" class="btn btn-sm" id="resetSessionsBtn">بازگردانی ۳ سشن پیش‌فرض</button>
+          <button type="button" class="btn btn-warn btn-sm" id="retagAllTradesBtn" title="سشن معاملات قبلی همین دفترچه را بر اساس ساعت ورودشان مجدد تشخیص می‌دهد">🔄 تشخیص مجدد سشن معاملات موجود</button>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn" id="cancelSessionsModal">بستن</button>
+        <button type="button" class="btn btn-primary" id="saveSessionsBtn">ذخیره سشن‌ها</button>
       </div>
     </div>
   </div>

@@ -181,11 +181,13 @@ window.KE = window.KE || {};
     const xMeta = [{ label: 'نقطه شروع' }];
     let acc = 0;
 
+    const getPids = window.KE.Analytics.getTradePlanIds;
     for (const t of ordered) {
       const v = mode === 'R' ? (Number.isFinite(t.realizedR) ? t.realizedR : 0) : (Number.isFinite(t.pnlUsd) ? t.pnlUsd : 0);
       acc += v;
       totalPts.push(acc);
-      const pName = plans.find((p) => p.id === t.planId)?.name || '—';
+      const pids = getPids(t);
+      const pName = pids.map((id) => plans.find((p) => p.id === id)?.name).filter(Boolean).join(' + ') || '—';
       xMeta.push({
         label: `${t.date || ''} • ${t.symbol} ${t.tradeNo ? '#' + t.tradeNo : ''}`,
         extra: `${pName} • ${mode === 'R' ? fmtR(v) : fmtUsd(v)}`
@@ -194,11 +196,11 @@ window.KE = window.KE || {};
     series.push({ key: 'eq_total', name: 'کل دفترچه', color: '#f8fafc', pts: totalPts, width: 2.7, dash: [5, 4] });
 
     for (const p of plans) {
-      if (!ordered.some((t) => t.planId === p.id)) continue;
+      if (!ordered.some((t) => getPids(t).includes(p.id))) continue;
       const pts = [0];
       let pa = 0;
       for (const t of ordered) {
-        if (t.planId === p.id) {
+        if (getPids(t).includes(p.id)) {
           pa += mode === 'R' ? (Number.isFinite(t.realizedR) ? t.realizedR : 0) : (Number.isFinite(t.pnlUsd) ? t.pnlUsd : 0);
         }
         pts.push(pa);
@@ -254,14 +256,14 @@ window.KE = window.KE || {};
 
   function drawKillzoneBars(canvas, kzStats, accentColor) {
     const { ctx, w, h } = setupCanvas(canvas);
-    const active = kzStats.filter((x) => x.n > 0);
-    const data = active.length ? active : kzStats.slice(0, 5);
-    const pad = { top: 20, right: 12, bottom: 32, left: 42 };
+    const data = kzStats.length ? kzStats : [];
+    if (!data.length) return;
+    const pad = { top: 22, right: 14, bottom: 34, left: 44 };
     const vals = data.map((d) => d.totalR);
     let minV = Math.min(0, ...vals), maxV = Math.max(0, ...vals);
     if (minV === maxV) { maxV += 1; minV -= 1; }
     const range = maxV - minV;
-    minV -= range * 0.14; maxV += range * 0.18;
+    minV -= range * 0.14; maxV += range * 0.2;
 
     const plotW = w - pad.left - pad.right;
     const plotH = h - pad.top - pad.bottom;
@@ -271,28 +273,27 @@ window.KE = window.KE || {};
     ctx.strokeStyle = 'rgba(148,163,184,0.32)';
     ctx.beginPath(); ctx.moveTo(pad.left, y0); ctx.lineTo(w - pad.right, y0); ctx.stroke();
 
-    ctx.font = '10px "Segoe UI", sans-serif';
+    ctx.font = '10.5px "KwanArabic", "Segoe UI", Tahoma, sans-serif';
     ctx.fillStyle = '#64748b'; ctx.textAlign = 'right';
-    ctx.fillText(maxV.toFixed(1) + 'R', pad.left - 5, pad.top + 6);
-    ctx.fillText('0R', pad.left - 5, y0 + 3.5);
-    ctx.fillText(minV.toFixed(1) + 'R', pad.left - 5, h - pad.bottom);
+    ctx.fillText(maxV.toFixed(1) + 'R', pad.left - 6, pad.top + 6);
+    ctx.fillText('0R', pad.left - 6, y0 + 3.5);
+    ctx.fillText(minV.toFixed(1) + 'R', pad.left - 6, h - pad.bottom);
 
     const slot = plotW / data.length;
-    const bw = Math.min(44, slot * 0.56);
+    const bw = Math.min(52, slot * 0.52);
     data.forEach((d, i) => {
       const cx = pad.left + slot * i + slot / 2;
       const yv = yOf(d.totalR);
       const top = Math.min(y0, yv);
-      const bh = Math.max(2, Math.abs(yv - y0));
-      ctx.fillStyle = d.totalR >= 0 ? accentColor : '#f43f5e';
+      const bh = Math.max(3, Math.abs(yv - y0));
+      ctx.fillStyle = d.totalR >= 0 ? (d.color || accentColor) : '#f43f5e';
       ctx.fillRect(cx - bw / 2, top, bw, bh);
 
       ctx.fillStyle = d.totalR >= 0 ? '#a7f3d0' : '#fda4af';
       ctx.textAlign = 'center';
-      ctx.fillText(fmtR(d.totalR), cx, d.totalR >= 0 ? top - 5 : top + bh + 12);
-      ctx.fillStyle = '#94a3b8';
-      const shortName = d.name.split('(')[0].trim().slice(0, 12);
-      ctx.fillText(shortName, cx, h - 9);
+      ctx.fillText(fmtR(d.totalR), cx, d.totalR >= 0 ? top - 6 : top + bh + 13);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillText(d.name.slice(0, 16), cx, h - 10);
     });
   }
 

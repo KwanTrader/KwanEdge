@@ -82,6 +82,15 @@ window.KE = window.KE || {};
     const settingsUpdatedAt = await DB.getMeta(`${ws}_settings_ts`, '');
     const plans = await DB.getMeta('plans', DB.DEFAULT_PLANS);
     const plansUpdatedAt = await DB.getMeta('plans_ts', '');
+    const sessions = await DB.getMeta('sessions', DB.DEFAULT_SESSIONS);
+    const sessionsUpdatedAt = await DB.getMeta('sessions_ts', '');
+
+    // Mirror sessions inside settings payload as backwards-compatible fallback for v2.1 Code.gs deployments
+    const settingsPayload = {
+      ...wsSettings,
+      _sharedSessions: sessions,
+      _sharedSessionsTs: sessionsUpdatedAt
+    };
 
     const res = await callApi(cfg, {
       action: 'sync_workspace',
@@ -89,10 +98,12 @@ window.KE = window.KE || {};
       trades: localTrades,
       deletedIds,
       deleteImageIds: delImgIds,
-      settings: wsSettings,
-      settingsUpdatedAt,
+      settings: settingsPayload,
+      settingsUpdatedAt: sessionsUpdatedAt > settingsUpdatedAt ? sessionsUpdatedAt : settingsUpdatedAt,
       plans,
-      plansUpdatedAt
+      plansUpdatedAt,
+      sessions,
+      sessionsUpdatedAt
     });
 
     if (delImgIds.length) await DB.clearPendingDeleteImages(ws);
@@ -103,7 +114,10 @@ window.KE = window.KE || {};
     if (res.settings) {
       const rTs = String(res.settingsUpdatedAt || '');
       if (!settingsUpdatedAt || rTs >= settingsUpdatedAt) {
-        await DB.putMeta(`${ws}_settings`, res.settings);
+        const cleanSet = { ...res.settings };
+        delete cleanSet._sharedSessions;
+        delete cleanSet._sharedSessionsTs;
+        await DB.putMeta(`${ws}_settings`, cleanSet);
         if (rTs) await DB.putMeta(`${ws}_settings_ts`, rTs);
       }
     }
@@ -112,6 +126,16 @@ window.KE = window.KE || {};
       if (!plansUpdatedAt || pTs >= plansUpdatedAt) {
         await DB.putMeta('plans', res.plans);
         if (pTs) await DB.putMeta('plans_ts', pTs);
+      }
+    }
+    const remoteSessions = (Array.isArray(res.sessions) && res.sessions.length)
+      ? res.sessions
+      : (Array.isArray(res.settings?._sharedSessions) && res.settings._sharedSessions.length ? res.settings._sharedSessions : null);
+    const remoteSessionsTs = String(res.sessionsUpdatedAt || res.settings?._sharedSessionsTs || '');
+    if (remoteSessions) {
+      if (!sessionsUpdatedAt || remoteSessionsTs >= sessionsUpdatedAt) {
+        await DB.putMeta('sessions', remoteSessions);
+        if (remoteSessionsTs) await DB.putMeta('sessions_ts', remoteSessionsTs);
       }
     }
 

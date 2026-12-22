@@ -1,4 +1,4 @@
-# KwanEdge PWA v2.1.0 (GitHub Pages Ready)
+# KwanEdge PWA v2.2.0 (GitHub Pages Ready)
 
 1. در GitHub یک ریپازیتوری جدید (مثلاً `KwanEdge`) بسازید.
 2. **محتویات داخل پوشه `KwanEdge-PWA`** (همه فایل‌ها و پوشه‌های `icons` و `fonts`، نه پوشه بیرونی) را مستقیم داخل روت ریپازیتوری آپلود و Commit کنید.

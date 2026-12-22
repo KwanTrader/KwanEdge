@@ -1,4 +1,4 @@
-// KwanEdge v2.0 — Quant, ICT Killzone, Counterfactual Set & Forget & Behavioral Analytics
+// KwanEdge v2.2.0 — Quant, Custom Overlapping NY Sessions, Multi-Plan Confluence, Set & Forget & Behavioral Analytics
 window.KE = window.KE || {};
 
 (() => {
@@ -19,25 +19,28 @@ window.KE = window.KE || {};
     'بستن زودهنگام از ترس',
     'جابه‌جایی عجولانه استاپ',
     'معامله انتقامی (Revenge)',
-    'خارج از کیل‌زون',
+    'خارج از سشن مجاز',
     'خلاف جهت HTF',
     'اورتریدینگ (Overtrading)'
   ];
 
-  const KILLZONES = [
-    'Asian Range (20-01)',
-    'London Open (02-05)',
-    'NY AM Killzone (8:30-11)',
-    'Silver Bullet (10-11)',
-    'NY Lunch (12-13:30)',
-    'NY PM (13:30-16)',
-    'Off-Session'
+  const DEFAULT_SESSIONS = [
+    { id: 'sess-morning', name: 'سشن صبح', start: '09:30', end: '12:00', color: '#10B981' },
+    { id: 'sess-macro-1', name: 'ماکرو تایم ۱', start: '09:50', end: '10:10', color: '#F59E0B' },
+    { id: 'sess-macro-2', name: 'ماکرو تایم ۲', start: '10:50', end: '11:10', color: '#38BDF8' }
   ];
 
   function toNum(v) {
     if (v === '' || v === null || v === undefined) return null;
     const n = parseFloat(String(v).replace(/,/g, '').trim());
     return Number.isFinite(n) ? n : null;
+  }
+
+  function normDigits(str) {
+    if (!str) return '';
+    return String(str)
+      .replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
+      .replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
   }
 
   function sortDesc(a, b) {
@@ -48,22 +51,58 @@ window.KE = window.KE || {};
 
   function sortAsc(a, b) { return -sortDesc(a, b); }
 
-  function classifyKillzone(entryTime, fallbackSession) {
-    const m = String(entryTime || '').match(/(\d{2}):(\d{2})/);
-    if (!m) {
-      if (fallbackSession === 'London') return 'London Open (02-05)';
-      if (fallbackSession === 'NY PM') return 'NY PM (13:30-16)';
-      if (fallbackSession === 'Asian') return 'Asian Range (20-01)';
-      return 'NY AM Killzone (8:30-11)';
+  // Multi-plan helper (100% backwards-compatible with v1/v2 single planId)
+  function getTradePlanIds(t) {
+    if (!t) return [];
+    if (Array.isArray(t.planIds) && t.planIds.length) {
+      return [...new Set(t.planIds.filter(Boolean))];
     }
-    const mins = parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
-    if (mins >= 1200 || mins < 60) return 'Asian Range (20-01)';
-    if (mins >= 120 && mins < 300) return 'London Open (02-05)';
-    if (mins >= 600 && mins < 660) return 'Silver Bullet (10-11)';
-    if (mins >= 510 && mins < 660) return 'NY AM Killzone (8:30-11)';
-    if (mins >= 720 && mins < 810) return 'NY Lunch (12-13:30)';
-    if (mins >= 810 && mins < 960) return 'NY PM (13:30-16)';
-    return 'Off-Session';
+    return t.planId ? [t.planId] : [];
+  }
+
+  // Parse "HH:MM" or "YYYY-MM-DD HH:MM:SS" -> seconds from midnight
+  function parseTimeToSec(str) {
+    const m = normDigits(str).match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+    if (!m) return null;
+    const h = parseInt(m[1], 10), min = parseInt(m[2], 10), sec = m[3] ? parseInt(m[3], 10) : 0;
+    if (h < 0 || h > 23 || min < 0 || min > 59) return null;
+    return h * 3600 + min * 60 + sec;
+  }
+
+  // Matches ALL overlapping custom sessions for a given NY entryTime!
+  // Example: 09:55 matches BOTH "سشن صبح" (09:30-12:00) AND "ماکرو تایم ۱" (09:50-10:10).
+  function matchCustomSessions(entryTime, sessionsList) {
+    const list = (Array.isArray(sessionsList) && sessionsList.length) ? sessionsList : DEFAULT_SESSIONS;
+    const tSec = parseTimeToSec(entryTime);
+    if (tSec === null) return [];
+    const matched = [];
+    for (const s of list) {
+      const a = parseTimeToSec(s.start);
+      const b = parseTimeToSec(s.end);
+      if (a === null || b === null) continue;
+      const inRange = a <= b ? (tSec >= a && tSec <= b) : (tSec >= a || tSec <= b);
+      if (inRange) matched.push(s.id);
+    }
+    return matched;
+  }
+
+  // Returns session IDs for a trade; if legacy trade has no sessionIds, dynamically classifies from entryTime!
+  function getTradeSessionIds(t, sessionsList) {
+    if (!t) return [];
+    const list = (Array.isArray(sessionsList) && sessionsList.length) ? sessionsList : DEFAULT_SESSIONS;
+    if (Array.isArray(t.sessionIds)) {
+      return [...new Set(t.sessionIds.filter(Boolean))];
+    }
+    if (t.entryTime) {
+      return matchCustomSessions(t.entryTime, list);
+    }
+    return [];
+  }
+
+  function getTradeSessionObjects(t, sessionsList) {
+    const list = (Array.isArray(sessionsList) && sessionsList.length) ? sessionsList : DEFAULT_SESSIONS;
+    const ids = new Set(getTradeSessionIds(t, list));
+    return list.filter((s) => ids.has(s.id));
   }
 
   function computeGrade(checkedCount, totalCount) {
@@ -180,7 +219,6 @@ window.KE = window.KE || {};
       : (grossLossR > 0 ? (grossWinR / grossLossR) : (grossWinUsd > 0 || grossWinR > 0 ? Infinity : null));
     const avgPlannedR = plannedCount > 0 ? sumPlannedR / plannedCount : null;
 
-    // SQN-style stability score: sqrt(N) * mean(R) / std(R)
     let sqn = null;
     if (rCount >= 5) {
       const mean = avgR;
@@ -196,7 +234,27 @@ window.KE = window.KE || {};
     };
   }
 
-  // R-Distribution Buckets
+  // Multi-Plan Confluence / Combination Performance
+  function computePlanCombinations(list, plans) {
+    const planOrder = new Map(plans.map((p, idx) => [p.id, idx]));
+    const planMap = new Map(plans.map((p) => [p.id, p]));
+    const groups = new Map();
+
+    for (const t of list) {
+      const pids = getTradePlanIds(t).sort((a, b) => (planOrder.get(a) ?? 99) - (planOrder.get(b) ?? 99));
+      if (pids.length < 2) continue; // Focus specifically on 2+ plan Confluences!
+      const key = pids.join('__');
+      const cur = groups.get(key) || { key, pids, plans: pids.map((id) => planMap.get(id) || { id, name: id, color: '#64748b' }), trades: [] };
+      cur.trades.push(t);
+      groups.set(key, cur);
+    }
+
+    return [...groups.values()].map((g) => ({
+      ...g,
+      stats: computeStats(g.trades, 0)
+    })).sort((a, b) => b.stats.totalR - a.stats.totalR);
+  }
+
   function computeRDistribution(list) {
     const buckets = [
       { key: '< -1R', min: -Infinity, max: -1.05, count: 0, color: '#e11d48' },
@@ -215,7 +273,6 @@ window.KE = window.KE || {};
     return buckets;
   }
 
-  // Counterfactual Set & Forget vs Actual Trailing/Partial Engine
   function computeSetAndForget(list) {
     const ordered = [...list].sort(sortAsc);
     const actualPts = [0];
@@ -240,10 +297,9 @@ window.KE = window.KE || {};
           sf = t.plannedR;
           if (act < sf - 0.05) cutShortCount++;
         } else if (t.reachedOriginalTp === 'no') {
-          sf = -1.0; // Would have hit initial SL if untouched!
+          sf = -1.0;
           if (act > sf + 0.05) savedCount++;
         } else {
-          // Unknown: keep conservative parity so unknown doesn't skew delta
           sf = act;
         }
       }
@@ -259,12 +315,11 @@ window.KE = window.KE || {};
       actualPts, sfPts, meta,
       totalActual: accAct,
       totalSf: accSf,
-      deltaR: accAct - accSf, // Positive => trailing/partial ADDED value!
+      deltaR: accAct - accSf,
       managedCount, savedCount, cutShortCount
     };
   }
 
-  // Behavioral Mistake Cost & Tilt Detector
   function computeBehavioral(list) {
     const ordered = [...list].sort(sortAsc);
     const map = new Map();
@@ -289,7 +344,6 @@ window.KE = window.KE || {};
       }
     }
 
-    // Tilt Detector: losses followed within <= 25 minutes or same day with mistake flag
     let tiltEvents = 0;
     for (let i = 1; i < ordered.length; i++) {
       const prev = ordered[i - 1];
@@ -303,10 +357,9 @@ window.KE = window.KE || {};
     return { rows, totalMistakeR, totalMistakeUsd, mistakeTrades, tiltEvents };
   }
 
-  // Day-of-week x Hour (NY) Heatmap
   function computeDayHourHeatmap(list) {
     const days = ['دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنج‌شنبه', 'جمعه'];
-    const hours = [2, 3, 4, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+    const hours = [8, 9, 10, 11, 12, 13, 14, 15];
     const grid = {};
     for (let d = 1; d <= 5; d++) {
       grid[d] = {};
@@ -315,7 +368,7 @@ window.KE = window.KE || {};
     for (const t of list) {
       if (!t.date) continue;
       const dt = new Date(t.date + 'T12:00:00');
-      const dow = dt.getDay(); // 1..5 = Mon..Fri
+      const dow = dt.getDay();
       if (dow < 1 || dow > 5) continue;
       const m = String(t.entryTime || '').match(/(\d{2}):(\d{2})/);
       if (!m) continue;
@@ -329,9 +382,10 @@ window.KE = window.KE || {};
   }
 
   window.KE.Analytics = {
-    EXIT_LABELS, MISTAKE_TAGS, KILLZONES,
-    toNum, sortDesc, sortAsc, classifyKillzone, computeGrade,
-    calcMetrics, tradeOutcome, sampleGuard, computeStats,
+    EXIT_LABELS, MISTAKE_TAGS, DEFAULT_SESSIONS,
+    toNum, normDigits, sortDesc, sortAsc,
+    getTradePlanIds, parseTimeToSec, matchCustomSessions, getTradeSessionIds, getTradeSessionObjects,
+    computeGrade, calcMetrics, tradeOutcome, sampleGuard, computeStats, computePlanCombinations,
     computeRDistribution, computeSetAndForget, computeBehavioral, computeDayHourHeatmap
   };
 })();

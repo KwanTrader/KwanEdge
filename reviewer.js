@@ -1,4 +1,10 @@
-// KwanEdge v2.0 — Cinematic Chart Reviewer (Zoom, Pan, Multi-Image, Keyboard ←/→, Canvas Annotator)
+// KwanEdge v2.2.0 — Fixed Cinematic Chart Reviewer & Pro Annotator
+// Fixes:
+//  - Canvas positioned absolutely inside overflow-hidden viewport so wide images NEVER clip toolbar buttons
+//  - RTL-safe centered pill text rendering (works cleanly for both Persian & English labels)
+//  - Inline floating text input bar (replaces clunky browser prompt())
+//  - Added Horizontal Level Line (hline) & Freehand Pen (pen), stroke thickness, quick swatches & Clear button
+//  - Pointer events support for smooth mouse + touch/tablet drawing
 window.KE = window.KE || {};
 
 (() => {
@@ -9,7 +15,7 @@ window.KE = window.KE || {};
   let orderedIds = [];
   let curIndex = 0;
   let curTrade = null;
-  let curImages = []; // [{ id, tag, dataUrl }]
+  let curImages = [];
   let activeImgIdx = 0;
   let baseImg = null;
 
@@ -18,49 +24,82 @@ window.KE = window.KE || {};
   let panX = 0;
   let panY = 0;
 
-  // Annotator
-  let tool = 'pan'; // 'pan' | 'arrow' | 'box' | 'text'
-  let annotations = []; // [{ type, color, x1, y1, x2, y2, text }]
+  // Annotator state
+  let tool = 'pan'; // 'pan' | 'arrow' | 'box' | 'hline' | 'pen' | 'text'
+  let strokeWidth = 3.5;
+  let annotations = [];
   let isDrawing = false;
   let dragStart = null;
   let draftAnn = null;
   let dirtyAnn = false;
+  let pendingTextPt = null;
 
   let callbacks = {};
 
   function setTool(t) {
     tool = t;
-    ['toolPanBtn', 'toolArrowBtn', 'toolBoxBtn', 'toolTextBtn'].forEach((id) => {
+    ['toolPanBtn', 'toolArrowBtn', 'toolBoxBtn', 'toolHlineBtn', 'toolPenBtn', 'toolTextBtn'].forEach((id) => {
       const b = $(id);
       if (b) b.classList.toggle('btn-primary', b.dataset.tool === t);
     });
     const vp = $('revViewport');
     if (vp) vp.style.cursor = t === 'pan' ? 'grab' : 'crosshair';
+    hideTextBar();
+  }
+
+  function hideTextBar() {
+    pendingTextPt = null;
+    const bar = $('revTextBar');
+    if (bar) bar.classList.add('hidden');
+  }
+
+  function showTextBar(pt) {
+    pendingTextPt = pt;
+    const bar = $('revTextBar');
+    const inp = $('revTextInput');
+    if (!bar || !inp) return;
+    inp.value = '';
+    bar.classList.remove('hidden');
+    setTimeout(() => inp.focus(), 20);
+  }
+
+  function commitTextBar() {
+    if (!pendingTextPt) return;
+    const inp = $('revTextInput');
+    const txt = (inp?.value || '').trim();
+    if (txt) {
+      const color = $('annColor')?.value || '#10b981';
+      annotations.push({ type: 'text', color, width: strokeWidth, x1: pendingTextPt.x, y1: pendingTextPt.y, text: txt });
+      dirtyAnn = true;
+      redrawCanvas();
+    }
+    hideTextBar();
   }
 
   function applyTransform() {
     const c = $('revCanvas');
     if (!c) return;
-    c.style.transform = `translate(${panX}px, ${panY}px) scale(${zoom})`;
-    $('revZoomLbl').textContent = Math.round(zoom * 100) + '%';
+    c.style.transform = `translate(calc(-50% + ${panX}px), calc(-50% + ${panY}px)) scale(${zoom})`;
+    if ($('revZoomLbl')) $('revZoomLbl').textContent = Math.round(zoom * 100) + '%';
   }
 
   function resetZoom() {
     if (!baseImg) return;
     const vp = $('revViewport').getBoundingClientRect();
-    const fitW = (vp.width - 16) / baseImg.width;
-    const fitH = (vp.height - 16) / baseImg.height;
-    zoom = Math.min(1, Math.max(0.2, Math.min(fitW, fitH)));
+    if (!vp.width || !vp.height) return;
+    const fitW = (vp.width - 20) / baseImg.width;
+    const fitH = (vp.height - 20) / baseImg.height;
+    zoom = Math.min(1, Math.max(0.18, Math.min(fitW, fitH)));
     panX = 0; panY = 0;
     applyTransform();
   }
 
-  function drawArrow(ctx, x1, y1, x2, y2, color) {
-    const headLen = Math.max(12, Math.min(24, Math.hypot(x2 - x1, y2 - y1) * 0.2));
+  function drawArrow(ctx, x1, y1, x2, y2, color, lw) {
+    const headLen = Math.max(13, Math.min(28, Math.hypot(x2 - x1, y2 - y1) * 0.22));
     const angle = Math.atan2(y2 - y1, x2 - x1);
     ctx.strokeStyle = color;
     ctx.fillStyle = color;
-    ctx.lineWidth = 3.5;
+    ctx.lineWidth = lw;
     ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
     ctx.beginPath();
@@ -68,6 +107,20 @@ window.KE = window.KE || {};
     ctx.lineTo(x2 - headLen * Math.cos(angle - Math.PI / 6), y2 - headLen * Math.sin(angle - Math.PI / 6));
     ctx.lineTo(x2 - headLen * Math.cos(angle + Math.PI / 6), y2 - headLen * Math.sin(angle + Math.PI / 6));
     ctx.closePath(); ctx.fill();
+  }
+
+  function drawRoundedRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
   }
 
   function redrawCanvas() {
@@ -79,29 +132,66 @@ window.KE = window.KE || {};
 
     const all = draftAnn ? [...annotations, draftAnn] : annotations;
     for (const a of all) {
+      const lw = a.width || 3.5;
+      ctx.save();
       if (a.type === 'arrow') {
-        drawArrow(ctx, a.x1, a.y1, a.x2, a.y2, a.color);
+        drawArrow(ctx, a.x1, a.y1, a.x2, a.y2, a.color, lw);
       } else if (a.type === 'box') {
         ctx.strokeStyle = a.color;
-        ctx.lineWidth = 3;
-        ctx.fillStyle = a.color + '24';
+        ctx.lineWidth = lw;
+        ctx.fillStyle = a.color + '26';
         const x = Math.min(a.x1, a.x2), y = Math.min(a.y1, a.y2);
         const w = Math.abs(a.x2 - a.x1), h = Math.abs(a.y2 - a.y1);
         ctx.fillRect(x, y, w, h);
         ctx.strokeRect(x, y, w, h);
-      } else if (a.type === 'text') {
-        ctx.font = 'bold 20px "Segoe UI", Tahoma, sans-serif';
-        const pad = 6;
-        const tw = ctx.measureText(a.text).width;
-        ctx.fillStyle = 'rgba(8,12,21,0.82)';
-        ctx.fillRect(a.x1 - pad, a.y1 - 22, tw + pad * 2, 30);
-        ctx.strokeStyle = a.color; ctx.lineWidth = 1.5;
-        ctx.strokeRect(a.x1 - pad, a.y1 - 22, tw + pad * 2, 30);
+      } else if (a.type === 'hline') {
+        ctx.strokeStyle = a.color;
+        ctx.lineWidth = lw;
+        ctx.setLineDash([10, 6]);
+        ctx.beginPath();
+        ctx.moveTo(a.x1, a.y1);
+        ctx.lineTo(a.x2, a.y1);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        // Small end caps
         ctx.fillStyle = a.color;
-        ctx.fillText(a.text, a.x1, a.y1);
+        ctx.beginPath(); ctx.arc(a.x1, a.y1, lw + 1.5, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(a.x2, a.y1, lw + 1.5, 0, Math.PI * 2); ctx.fill();
+      } else if (a.type === 'pen' && Array.isArray(a.pts) && a.pts.length > 1) {
+        ctx.strokeStyle = a.color;
+        ctx.lineWidth = lw;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(a.pts[0].x, a.pts[0].y);
+        for (let i = 1; i < a.pts.length; i++) ctx.lineTo(a.pts[i].x, a.pts[i].y);
+        ctx.stroke();
+      } else if (a.type === 'text') {
+        // Explicit LTR/center alignment fixes RTL <html dir="rtl"> canvas text-offset bug!
+        const fontSize = Math.max(18, Math.round(16 + lw * 1.5));
+        ctx.font = `700 ${fontSize}px "KwanArabic", "Segoe UI", Tahoma, sans-serif`;
+        ctx.direction = /[\u0600-\u06FF]/.test(a.text) ? 'rtl' : 'ltr';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const padX = 11, padY = 7;
+        const tw = ctx.measureText(a.text).width;
+        const bw = tw + padX * 2;
+        const bh = fontSize + padY * 2;
+        drawRoundedRect(ctx, a.x1 - bw / 2, a.y1 - bh / 2, bw, bh, 8);
+        ctx.fillStyle = 'rgba(8, 12, 21, 0.88)';
+        ctx.fill();
+        ctx.strokeStyle = a.color;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = a.color;
+        ctx.fillText(a.text, a.x1, a.y1 + 1);
       }
+      ctx.restore();
     }
-    $('annSaveBtn').classList.toggle('hidden', !dirtyAnn);
+
+    if ($('annSaveBtn')) $('annSaveBtn').classList.toggle('hidden', !dirtyAnn);
+    if ($('annUndoBtn')) $('annUndoBtn').disabled = annotations.length === 0;
+    if ($('annClearBtn')) $('annClearBtn').disabled = annotations.length === 0;
   }
 
   function canvasPointFromEvent(e) {
@@ -116,7 +206,8 @@ window.KE = window.KE || {};
     annotations = [];
     draftAnn = null;
     dirtyAnn = false;
-    $('annSaveBtn').classList.add('hidden');
+    hideTextBar();
+    if ($('annSaveBtn')) $('annSaveBtn').classList.add('hidden');
 
     const imgRec = curImages[activeImgIdx];
     const c = $('revCanvas');
@@ -135,7 +226,7 @@ window.KE = window.KE || {};
       c.width = img.width;
       c.height = img.height;
       redrawCanvas();
-      requestAnimationFrame(resetZoom);
+      requestAnimationFrame(() => requestAnimationFrame(resetZoom));
     };
     img.src = imgRec.dataUrl;
   }
@@ -179,12 +270,13 @@ window.KE = window.KE || {};
       if (!baseImg) return;
       e.preventDefault();
       const delta = e.deltaY < 0 ? 1.12 : 0.89;
-      zoom = Math.max(0.2, Math.min(4, zoom * delta));
+      zoom = Math.max(0.18, Math.min(4.5, zoom * delta));
       applyTransform();
     };
 
-    vp.onmousedown = (e) => {
+    vp.addEventListener('pointerdown', (e) => {
       if (!baseImg) return;
+      if (e.target.closest('#revTextBar')) return;
       if (tool === 'pan') {
         isDrawing = true;
         dragStart = { x: e.clientX - panX, y: e.clientY - panY };
@@ -192,21 +284,20 @@ window.KE = window.KE || {};
         return;
       }
       const pt = canvasPointFromEvent(e);
-      const color = $('annColor').value || '#10b981';
       if (tool === 'text') {
-        const txt = prompt('متن یادداشت روی چارت:');
-        if (txt && txt.trim()) {
-          annotations.push({ type: 'text', color, x1: pt.x, y1: pt.y, text: txt.trim() });
-          dirtyAnn = true;
-          redrawCanvas();
-        }
+        showTextBar(pt);
         return;
       }
+      const color = $('annColor')?.value || '#10b981';
       isDrawing = true;
-      draftAnn = { type: tool, color, x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y };
-    };
+      if (tool === 'pen') {
+        draftAnn = { type: 'pen', color, width: strokeWidth, pts: [pt] };
+      } else {
+        draftAnn = { type: tool, color, width: strokeWidth, x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y };
+      }
+    });
 
-    window.addEventListener('mousemove', (e) => {
+    window.addEventListener('pointermove', (e) => {
       if (!isDrawing || $('reviewerModal').classList.contains('hidden')) return;
       if (tool === 'pan' && dragStart) {
         panX = e.clientX - dragStart.x;
@@ -216,12 +307,17 @@ window.KE = window.KE || {};
       }
       if (draftAnn) {
         const pt = canvasPointFromEvent(e);
-        draftAnn.x2 = pt.x; draftAnn.y2 = pt.y;
+        if (draftAnn.type === 'pen') {
+          const last = draftAnn.pts[draftAnn.pts.length - 1];
+          if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) > 2) draftAnn.pts.push(pt);
+        } else {
+          draftAnn.x2 = pt.x; draftAnn.y2 = pt.y;
+        }
         redrawCanvas();
       }
     });
 
-    window.addEventListener('mouseup', () => {
+    window.addEventListener('pointerup', () => {
       if (!isDrawing) return;
       isDrawing = false;
       if (tool === 'pan') {
@@ -230,7 +326,10 @@ window.KE = window.KE || {};
         return;
       }
       if (draftAnn) {
-        if (Math.hypot(draftAnn.x2 - draftAnn.x1, draftAnn.y2 - draftAnn.y1) > 6) {
+        const valid = draftAnn.type === 'pen'
+          ? (draftAnn.pts && draftAnn.pts.length > 2)
+          : (Math.hypot(draftAnn.x2 - draftAnn.x1, draftAnn.y2 - draftAnn.y1) > 6);
+        if (valid) {
           annotations.push(draftAnn);
           dirtyAnn = true;
         }
@@ -239,13 +338,38 @@ window.KE = window.KE || {};
       }
     });
 
-    $('revZoomIn').onclick = () => { zoom = Math.min(4, zoom * 1.2); applyTransform(); };
-    $('revZoomOut').onclick = () => { zoom = Math.max(0.2, zoom / 1.2); applyTransform(); };
+    // Inline text bar events
+    if ($('revTextOkBtn')) $('revTextOkBtn').onclick = commitTextBar;
+    if ($('revTextCancelBtn')) $('revTextCancelBtn').onclick = hideTextBar;
+    if ($('revTextInput')) {
+      $('revTextInput').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); commitTextBar(); }
+        else if (e.key === 'Escape') { e.preventDefault(); hideTextBar(); }
+      });
+    }
+
+    $('revZoomIn').onclick = () => { zoom = Math.min(4.5, zoom * 1.2); applyTransform(); };
+    $('revZoomOut').onclick = () => { zoom = Math.max(0.18, zoom / 1.2); applyTransform(); };
     $('revZoomReset').onclick = resetZoom;
 
-    ['toolPanBtn', 'toolArrowBtn', 'toolBoxBtn', 'toolTextBtn'].forEach((id) => {
-      $(id).onclick = () => setTool($(id).dataset.tool);
+    ['toolPanBtn', 'toolArrowBtn', 'toolBoxBtn', 'toolHlineBtn', 'toolPenBtn', 'toolTextBtn'].forEach((id) => {
+      const b = $(id);
+      if (b) b.onclick = () => setTool(b.dataset.tool);
     });
+
+    // Quick color swatches
+    document.querySelectorAll('.ann-swatch').forEach((sw) => {
+      sw.onclick = () => {
+        if ($('annColor')) $('annColor').value = sw.dataset.color;
+        document.querySelectorAll('.ann-swatch').forEach((x) => x.classList.toggle('active', x === sw));
+      };
+    });
+
+    // Stroke thickness select
+    if ($('annWidthSel')) {
+      $('annWidthSel').onchange = (e) => { strokeWidth = parseFloat(e.target.value) || 3.5; };
+    }
+
     $('annUndoBtn').onclick = () => {
       if (annotations.length) {
         annotations.pop();
@@ -253,10 +377,19 @@ window.KE = window.KE || {};
         redrawCanvas();
       }
     };
+    if ($('annClearBtn')) {
+      $('annClearBtn').onclick = () => {
+        if (!annotations.length) return;
+        annotations = [];
+        dirtyAnn = false;
+        redrawCanvas();
+      };
+    }
+
     $('annSaveBtn').onclick = async () => {
       if (!baseImg || !curImages[activeImgIdx] || !curTrade) return;
-      let dataUrl = c.toDataURL('image/webp', 0.84);
-      if (!dataUrl.startsWith('data:image/webp')) dataUrl = c.toDataURL('image/jpeg', 0.84);
+      let dataUrl = c.toDataURL('image/webp', 0.85);
+      if (!dataUrl.startsWith('data:image/webp')) dataUrl = c.toDataURL('image/jpeg', 0.85);
       const imgRec = curImages[activeImgIdx];
       imgRec.dataUrl = dataUrl;
       await window.KE.DB.saveImageRecord({
@@ -275,15 +408,24 @@ window.KE = window.KE || {};
 
     $('revPrevBtn').onclick = () => showByIndex(curIndex - 1);
     $('revNextBtn').onclick = () => showByIndex(curIndex + 1);
-    $('closeReviewerModal').onclick = () => $('reviewerModal').classList.add('hidden');
+    $('closeReviewerModal').onclick = () => { hideTextBar(); $('reviewerModal').classList.add('hidden'); };
 
-    // Keyboard ← / → / Esc when reviewer is open
     window.addEventListener('keydown', (e) => {
       if ($('reviewerModal').classList.contains('hidden')) return;
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
-      if (e.key === 'Escape') $('reviewerModal').classList.add('hidden');
+      if (e.key === 'Escape') { hideTextBar(); $('reviewerModal').classList.add('hidden'); }
       else if (e.key === 'ArrowLeft') showByIndex(curIndex + 1);
       else if (e.key === 'ArrowRight') showByIndex(curIndex - 1);
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && annotations.length) {
+        e.preventDefault();
+        annotations.pop();
+        dirtyAnn = annotations.length > 0;
+        redrawCanvas();
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      if (!$('reviewerModal').classList.contains('hidden') && baseImg) resetZoom();
     });
 
     setTool('pan');

@@ -3,13 +3,14 @@
   'use strict';
 
   const { DB, Analytics, Charts, Reviewer, Sync } = window.KE;
-  const APP_VERSION = DB.APP_VERSION || '2.1.0';
+  const APP_VERSION = DB.APP_VERSION || '2.2.0';
   const IS_EXTENSION = (typeof chrome !== 'undefined' && chrome.runtime && !!chrome.runtime.id);
   let deferredInstallPrompt = null;
   const $ = (id) => document.getElementById(id);
 
   // ================= STATE =================
   let plans = [];
+  let sessions = [];
   let paperTrades = [];
   let replayTrades = [];
   let settings = { paper: { ...DB.DEFAULT_SETTINGS.paper }, replay: { ...DB.DEFAULT_SETTINGS.replay } };
@@ -29,7 +30,8 @@
 
   // Trade Modal state
   let editingTradeId = null;
-  let modalPlanId = '';
+  let modalPlanIds = new Set();
+  let modalSessionIds = new Set();
   let modalDir = 'long';
   let modalExitType = 'TP';
   let modalReachedTp = 'unknown';
@@ -57,6 +59,18 @@
   function fmtPrice(n) { return Number.isFinite(n) ? Number(n).toLocaleString('en-US', { maximumFractionDigits: 5 }) : '—'; }
   function wsTitle(ws) { return ws === 'replay' ? 'ریپلی تریدینگ (بک‌تست)' : 'پیپر تریدینگ (لایو بازار)'; }
   function getPlan(id) { return plans.find((p) => p.id === id) || { id: id || '', name: 'بدون پلن', color: '#64748b', checklist: [] }; }
+  function getTradePlans(t) {
+    const ids = Analytics.getTradePlanIds(t);
+    return ids.length ? ids.map(getPlan) : [getPlan('')];
+  }
+  function renderPlanBadgesHtml(t) {
+    return getTradePlans(t).map((p) => `<span class="badge badge-plan" style="border-color:${p.color};color:${p.color}">${esc(p.name)}</span>`).join(' ');
+  }
+  function renderSessionBadgesHtml(t) {
+    const objs = Analytics.getTradeSessionObjects(t, sessions);
+    if (!objs.length) return '<span class="badge badge-sess" style="color:#94a3b8">خارج از سشن</span>';
+    return objs.map((s) => `<span class="badge badge-sess" style="border-color:${s.color || '#10B981'};color:${s.color || '#6ee7b7'}">${esc(s.name)}</span>`).join(' ');
+  }
   function getActiveTrades() { return currentView === 'replay' ? replayTrades : paperTrades; }
   function gradeClass(g) { return g === 'A+' ? 'grade-Ap' : (g === 'A' ? 'grade-A' : (g === 'B' ? 'grade-B' : (g === 'C' ? 'grade-C' : ''))); }
 
@@ -90,6 +104,11 @@
         const def = DB.DEFAULT_PLANS.find((d) => d.id === p.id);
         return { ...p, checklist: def ? def.checklist : ['هم‌جهت با بایاس HTF', 'داخل کیل‌زون معتبر', 'رعایت کامل قوانین'] };
       });
+    }
+    sessions = await DB.getMeta('sessions', null);
+    if (!Array.isArray(sessions) || !sessions.length) {
+      sessions = JSON.parse(JSON.stringify(DB.DEFAULT_SESSIONS));
+      await DB.putMeta('sessions', sessions);
     }
     const ps = await DB.getMeta('paper_settings', DB.DEFAULT_SETTINGS.paper);
     const rs = await DB.getMeta('replay_settings', DB.DEFAULT_SETTINGS.replay);
@@ -284,7 +303,7 @@
 
     // 5-Plan Matrix with Sample Size Guard & Stability Score
     $('planMatrixBody').innerHTML = plans.map((p) => {
-      const pList = filtered.filter((t) => t.planId === p.id);
+      const pList = filtered.filter((t) => Analytics.getTradePlanIds(t).includes(p.id));
       const ps = Analytics.computeStats(pList, 0);
       const sg = Analytics.sampleGuard(ps.n);
       const pf = ps.profitFactor === Infinity ? '∞' : (ps.profitFactor !== null ? ps.profitFactor.toFixed(2) : '—');
@@ -307,6 +326,28 @@
           <td class="num ${ps.totalUsd >= 0 ? 'text-win' : 'text-loss'}">${fmtUsd(ps.totalUsd)}</td>
         </tr>`;
     }).join('');
+
+    // Render Multi-Plan Confluence Combination Table
+    const combos = Analytics.computePlanCombinations(filtered, plans);
+    if (combos.length && $('planComboCard') && $('planComboBody')) {
+      $('planComboCard').classList.remove('hidden');
+      $('planComboBody').innerHTML = combos.map((c) => {
+        const cs = c.stats;
+        const badges = c.plans.map((p) => `<span class="badge badge-plan" style="border-color:${p.color};color:${p.color}">${esc(p.name)}</span>`).join(' <span style="color:var(--text-muted)">+</span> ');
+        return `
+          <tr>
+            <td><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">${badges}</div></td>
+            <td class="num">${cs.n}</td>
+            <td class="num"><span class="text-win">${cs.wins}</span> / <span class="text-loss">${cs.losses}</span> / <span style="color:#94a3b8">${cs.bes}</span></td>
+            <td class="num">${cs.winRate !== null ? cs.winRate.toFixed(1) + '%' : '—'}</td>
+            <td class="num ${(cs.expectancyR ?? 0) >= 0 ? 'text-win' : 'text-loss'}"><b>${fmtR(cs.expectancyR)}</b></td>
+            <td class="num ${cs.totalR >= 0 ? 'text-win' : 'text-loss'}"><b>${fmtR(cs.totalR)}</b></td>
+            <td class="num ${cs.totalUsd >= 0 ? 'text-win' : 'text-loss'}">${fmtUsd(cs.totalUsd)}</td>
+          </tr>`;
+      }).join('');
+    } else if ($('planComboCard')) {
+      $('planComboCard').classList.add('hidden');
+    }
 
     $('streakBox').innerHTML = `
       <div style="background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.28);border-radius:10px;padding:8px 10px;text-align:center">
@@ -427,18 +468,24 @@
 
     Charts.renderMonthlyCalendar($('calendarGrid'), $('calMonthLabel'), filtered, calYear, calMonth);
 
-    const kzStats = Analytics.KILLZONES.map((kz) => {
-      const list = filtered.filter((t) => (t.killzone || Analytics.classifyKillzone(t.entryTime, t.session)) === kz);
-      return { name: kz, ...Analytics.computeStats(list, 0) };
+    const kzStats = sessions.map((s) => {
+      const list = filtered.filter((t) => Analytics.getTradeSessionIds(t, sessions).includes(s.id));
+      return { name: s.name, range: `${s.start} - ${s.end}`, color: s.color || '#10B981', ...Analytics.computeStats(list, 0) };
     });
+    const offList = filtered.filter((t) => Analytics.getTradeSessionIds(t, sessions).length === 0);
+    if (offList.length > 0) {
+      kzStats.push({ name: 'خارج از سشن', range: '—', color: '#64748b', ...Analytics.computeStats(offList, 0) });
+    }
 
-    $('kzTableBody').innerHTML = kzStats.filter((x) => x.n > 0).map((x) => `
+    $('kzTableBody').innerHTML = kzStats.map((x) => `
       <tr>
-        <td class="ltr">${x.name}</td>
+        <td><span style="display:inline-flex;align-items:center;gap:6px"><i style="width:9px;height:9px;border-radius:3px;background:${x.color};display:inline-block"></i><b>${esc(x.name)}</b></span></td>
+        <td class="ltr" style="font-size:11px;color:var(--text-dim)">${esc(x.range)}</td>
         <td class="num">${x.n}</td>
         <td class="num">${x.winRate !== null ? x.winRate.toFixed(1) + '%' : '—'}</td>
+        <td class="num ${(x.expectancyR ?? 0) >= 0 ? 'text-win' : 'text-loss'}">${fmtR(x.expectancyR)}</td>
         <td class="num ${x.totalR >= 0 ? 'text-win' : 'text-loss'}"><b>${fmtR(x.totalR)}</b></td>
-      </tr>`).join('') || '<tr><td colspan="4" style="text-align:center;color:var(--text-muted)">داده‌ای ثبت نشده</td></tr>';
+      </tr>`).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--text-muted)">داده‌ای ثبت نشده</td></tr>';
 
     const hm = Analytics.computeDayHourHeatmap(filtered);
     Charts.renderDayHourHeatmap($('dayHourHeatmap'), hm);
@@ -454,6 +501,7 @@
   async function renderTradesTab(rawList) {
     const q = $('fltSearch').value.trim().toLowerCase();
     const fp = $('fltPlan').value;
+    const fs = $('fltSession') ? $('fltSession').value : '';
     const fd = $('fltDir').value;
     const fr = $('fltResult').value;
     const fg = $('fltGrade').value;
@@ -461,7 +509,12 @@
 
     const list = rawList.filter((t) => {
       if (onlyFollowed && t.followedPlan === false) return false;
-      if (fp && t.planId !== fp) return false;
+      if (fp && !Analytics.getTradePlanIds(t).includes(fp)) return false;
+      if (fs) {
+        const tSids = Analytics.getTradeSessionIds(t, sessions);
+        if (fs === '__off__' && tSids.length > 0) return false;
+        if (fs !== '__off__' && !tSids.includes(fs)) return false;
+      }
       if (fd && t.direction !== fd) return false;
       if (fr && Analytics.tradeOutcome(t) !== fr) return false;
       if (fg && (t.grade || '') !== fg) return false;
@@ -469,7 +522,7 @@
       if (ff === 'mistake' && !(t.followedPlan === false || (t.mistakes && t.mistakes.length))) return false;
       if (ff === 'noimg' && t.imageRefs && t.imageRefs.length > 0) return false;
       if (q) {
-        const hay = `${t.symbol} ${t.notes} ${t.tradeNo} ${getPlan(t.planId).name} ${(t.mistakes || []).join(' ')}`.toLowerCase();
+        const hay = `${t.symbol} ${t.notes} ${t.tradeNo} ${getTradePlans(t).map((x) => x.name).join(' ')} ${Analytics.getTradeSessionObjects(t, sessions).map((x) => x.name).join(' ')} ${(t.mistakes || []).join(' ')}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -511,13 +564,13 @@
               </div>
               <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center">
                 <span class="badge ${t.direction === 'short' ? 'badge-short' : 'badge-long'}">${t.direction === 'short' ? 'فروش' : 'خرید'}</span>
-                <span class="badge badge-plan" style="border-color:${p.color};color:${p.color}">${esc(p.name)}</span>
+                ${renderPlanBadgesHtml(t)}
                 ${t.grade ? `<span class="badge badge-grade ${gradeClass(t.grade)}">${esc(t.grade)}</span>` : ''}
                 ${(t.needsSlFix || t.initialSl === null) ? '<span class="badge badge-warn">اصلاح SL</span>' : ''}
                 ${t.followedPlan === false ? '<span class="badge badge-mistake">خطا</span>' : ''}
               </div>
               <div class="trade-card-meta">
-                <span class="ltr">${esc(t.date || '')} • ${esc((t.killzone || t.session || '').split('(')[0].trim())}</span>
+                <span style="display:flex;align-items:center;gap:4px;flex-wrap:wrap"><span class="ltr">${esc(t.date || '')}</span> ${renderSessionBadgesHtml(t)}</span>
                 <span class="num ${t.pnlUsd >= 0 ? 'text-win' : 'text-loss'}">${fmtUsd(t.pnlUsd)}</span>
               </div>
               <div class="trade-card-meta">
@@ -557,7 +610,7 @@
             <td class="num">${esc(t.tradeNo || '—')}</td>
             <td class="ltr"><b>${esc(t.symbol)}</b></td>
             <td><span class="badge ${t.direction === 'short' ? 'badge-short' : 'badge-long'}">${t.direction === 'short' ? 'فروش' : 'خرید'}</span></td>
-            <td><span class="badge badge-plan" style="border-color:${p.color};color:${p.color}">${esc(p.name)}</span></td>
+            <td><div style="display:flex;gap:4px;flex-wrap:wrap">${renderPlanBadgesHtml(t)}</div></td>
             <td>${t.grade ? `<span class="badge badge-grade ${gradeClass(t.grade)}">${esc(t.grade)}</span>` : '—'}</td>
             <td class="ltr">${fmtPrice(t.entry)} → ${fmtPrice(t.exit)}</td>
             <td class="num ${(t.needsSlFix || t.initialSl === null) ? 'text-warn' : ''}">${fmtPrice(t.initialSl)}</td>
@@ -600,8 +653,8 @@
       cardHtml('🟢 پیپر تریدینگ (لایو)', '#10b981', ps, 'paper_trades');
 
     $('comparePlanBody').innerHTML = plans.map((p) => {
-      const rp = Analytics.computeStats(rList.filter((t) => t.planId === p.id), 0);
-      const pp = Analytics.computeStats(pList.filter((t) => t.planId === p.id), 0);
+      const rp = Analytics.computeStats(rList.filter((t) => Analytics.getTradePlanIds(t).includes(p.id)), 0);
+      const pp = Analytics.computeStats(pList.filter((t) => Analytics.getTradePlanIds(t).includes(p.id)), 0);
       const delta = (pp.winRate !== null && rp.winRate !== null) ? (pp.winRate - rp.winRate) : null;
       return `
         <tr>
@@ -675,9 +728,11 @@
     const rCls = out === 'win' ? 'text-win' : (out === 'loss' ? 'text-loss' : '');
     $('revInfoCard').innerHTML = `
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px">
-        <div><span style="color:var(--text-muted)">پلن و گرید:</span><br>
-          <span class="badge badge-plan" style="border-color:${p.color};color:${p.color};margin-top:3px">${esc(p.name)}</span>
-          ${t.grade ? `<span class="badge badge-grade ${gradeClass(t.grade)}">${esc(t.grade)}</span>` : ''}
+        <div><span style="color:var(--text-muted)">پلن‌ها و گرید:</span><br>
+          <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:3px">
+            ${renderPlanBadgesHtml(t)}
+            ${t.grade ? `<span class="badge badge-grade ${gradeClass(t.grade)}">${esc(t.grade)}</span>` : ''}
+          </div>
         </div>
         <div><span style="color:var(--text-muted)">نتیجه واقعی:</span><br><b class="num ${rCls}" style="font-size:15px">${fmtR(t.realizedR)} (${fmtUsd(t.pnlUsd)})</b></div>
         <div><span style="color:var(--text-muted)">ورود → خروج:</span><br><b class="ltr">${fmtPrice(t.entry)} → ${fmtPrice(t.exit)}</b></div>
@@ -685,7 +740,7 @@
         <div><span style="color:var(--text-muted)">SL اولیه / تریل:</span><br><b class="ltr">${fmtPrice(t.initialSl)} / ${fmtPrice(t.trailingSl)}</b></div>
         <div><span style="color:var(--text-muted)">حد سود (TP):</span><br><b class="num">${fmtPrice(t.tp)}</b></div>
         <div><span style="color:var(--text-muted)">خروج / مدت:</span><br><b>${Analytics.EXIT_LABELS[t.exitType || 'TP'] || esc(t.exitType)}</b> ${t.duration ? `<small class="ltr">(${esc(t.duration)})</small>` : ''}</div>
-        <div><span style="color:var(--text-muted)">کیل‌زون (NY):</span><br><b class="ltr" style="font-size:11px">${esc(t.killzone || t.session || '—')}</b></div>
+        <div><span style="color:var(--text-muted)">سشن / ماکرو (NY):</span><br><div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:3px">${renderSessionBadgesHtml(t)}</div></div>
       </div>
       ${(t.mistakes && t.mistakes.length) ? `<div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:4px">${t.mistakes.map((m) => `<span class="badge badge-mistake">${esc(m)}</span>`).join('')}</div>` : ''}
     `;
@@ -709,40 +764,95 @@
   function populateFilterPlans() {
     $('fltPlan').innerHTML = '<option value="">همه پلن‌ها</option>' +
       plans.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+    if ($('fltSession')) {
+      $('fltSession').innerHTML = '<option value="">همه سشن‌ها</option>' +
+        sessions.map((s) => `<option value="${esc(s.id)}">${esc(s.name)} (${esc(s.start)}-${esc(s.end)})</option>`).join('') +
+        '<option value="__off__">خارج از سشن</option>';
+    }
+  }
+
+  function getMergedChecklistItems() {
+    const out = [];
+    const seen = new Set();
+    for (const pid of modalPlanIds) {
+      const p = getPlan(pid);
+      for (const item of (p.checklist || [])) {
+        if (item && !seen.has(item)) {
+          seen.add(item);
+          out.push(item);
+        }
+      }
+    }
+    return out;
   }
 
   function renderModalPlanPills() {
+    if ($('tmPlanCount')) $('tmPlanCount').textContent = `${modalPlanIds.size} پلن انتخاب شده`;
     $('tmPlanPills').innerHTML = plans.map((p) => {
-      const act = p.id === modalPlanId ? 'active' : '';
-      return `<button type="button" class="seg-pill ltr ${act}" data-pid="${esc(p.id)}" style="${act ? `border-color:${p.color};color:${p.color}` : ''}">${esc(p.name)}</button>`;
+      const act = modalPlanIds.has(p.id) ? 'active' : '';
+      return `<button type="button" class="seg-pill ltr ${act}" data-pid="${esc(p.id)}" style="${act ? `border-color:${p.color};color:${p.color}` : ''}">${act ? '✓ ' : ''}${esc(p.name)}</button>`;
     }).join('');
     $('tmPlanPills').querySelectorAll('.seg-pill').forEach((b) => {
       b.onclick = () => {
-        modalPlanId = b.dataset.pid;
-        modalChecklist.clear();
+        const pid = b.dataset.pid;
+        if (modalPlanIds.has(pid)) {
+          if (modalPlanIds.size > 1) modalPlanIds.delete(pid);
+        } else {
+          modalPlanIds.add(pid);
+        }
         renderModalPlanPills();
         renderModalChecklist();
       };
     });
   }
 
+  function renderModalSessionPills() {
+    const box = $('tmSessionPills');
+    if (!box) return;
+    box.innerHTML = sessions.map((s) => {
+      const act = modalSessionIds.has(s.id) ? 'active' : '';
+      const clr = s.color || '#10B981';
+      return `<button type="button" class="seg-pill ${act}" data-sid="${esc(s.id)}" style="${act ? `border-color:${clr};color:${clr}` : ''}">${act ? '✓ ' : ''}${esc(s.name)} <small class="ltr" style="opacity:0.75">(${esc(s.start)}-${esc(s.end)})</small></button>`;
+    }).join('');
+    box.querySelectorAll('.seg-pill').forEach((b) => {
+      b.onclick = () => {
+        const sid = b.dataset.sid;
+        if (modalSessionIds.has(sid)) {
+          modalSessionIds.delete(sid);
+        } else {
+          modalSessionIds.add(sid);
+          const sessObj = sessions.find((x) => x.id === sid);
+          if (sessObj && /ماکرو|macro/i.test(sessObj.name)) {
+            const morning = sessions.find((x) => x.id === 'sess-morning' || x.name.includes('صبح'));
+            if (morning) modalSessionIds.add(morning.id);
+          }
+        }
+        renderModalSessionPills();
+      };
+    });
+  }
+
   function renderModalChecklist() {
-    const p = getPlan(modalPlanId);
-    const items = Array.isArray(p.checklist) ? p.checklist : [];
+    const items = getMergedChecklistItems();
     const box = $('tmChecklistBox');
     if (!items.length) {
-      box.innerHTML = '<span style="font-size:12px;color:var(--text-muted)">برای این پلن چک‌لیستی تعریف نشده است.</span>';
+      box.innerHTML = '<span style="font-size:12px;color:var(--text-muted)">برای پلن‌های انتخاب‌شده چک‌لیستی تعریف نشده است.</span>';
       $('tmGradeBadge').textContent = '';
       $('tmGradeBadge').className = 'badge badge-grade';
       return;
     }
+    // Keep only checked items that belong to current merged checklist
+    const validSet = new Set(items);
+    const activeCheckedCount = () => [...modalChecklist].filter((x) => validSet.has(x)).length;
+
     box.innerHTML = items.map((txt, idx) => `
       <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer">
         <input type="checkbox" class="tm-chk" data-ci="${idx}" ${modalChecklist.has(txt) ? 'checked' : ''} style="accent-color:var(--ws);width:15px;height:15px">
         <span>${esc(txt)}</span>
       </label>`).join('');
     const updateBadge = () => {
-      const grade = modalChecklist.size ? Analytics.computeGrade(modalChecklist.size, items.length) : '';
+      const cnt = activeCheckedCount();
+      const grade = cnt ? Analytics.computeGrade(cnt, items.length) : '';
       $('tmGradeBadge').textContent = grade ? `گرید: ${grade}` : 'تیک بزنید';
       $('tmGradeBadge').className = 'badge badge-grade ' + gradeClass(grade);
     };
@@ -876,7 +986,9 @@
     $('tradeModalTitle').textContent = trade ? `ویرایش معامله (${trade.symbol})` : `ثبت دستی در ${wsTitle(currentView)}`;
     $('tmWsNotice').textContent = currentView === 'replay' ? '🔵 دیتابیس مستقل ریپلی تریدینگ' : '🟢 دیتابیس مستقل پیپر تریدینگ';
 
-    modalPlanId = trade?.planId || plans[0]?.id || '';
+    const initPids = trade ? Analytics.getTradePlanIds(trade) : (plans[0]?.id ? [plans[0].id] : []);
+    modalPlanIds = new Set(initPids.length ? initPids : (plans[0]?.id ? [plans[0].id] : []));
+    modalSessionIds = new Set(trade ? Analytics.getTradeSessionIds(trade, sessions) : []);
     modalDir = trade?.direction || 'long';
     modalExitType = trade?.exitType || 'TP';
     modalReachedTp = trade?.reachedOriginalTp || 'unknown';
@@ -893,7 +1005,6 @@
     $('tmPnl').value = trade?.pnlUsd ?? '';
     $('tmEntryTime').value = trade?.entryTime || '';
     $('tmDuration').value = trade?.duration || '';
-    $('tmKillzone').value = trade?.killzone || Analytics.classifyKillzone(trade?.entryTime, trade?.session);
     $('tmFollowed').checked = trade ? trade.followedPlan !== false : true;
     $('tmNotes').value = trade?.notes || '';
 
@@ -916,6 +1027,7 @@
     activeSlotIdx = 0;
 
     renderModalPlanPills();
+    renderModalSessionPills();
     renderModalChecklist();
     renderModalExitPills();
     renderModalMistakes();
@@ -938,9 +1050,16 @@
     let exitType = modalExitType;
     if (cleanLegs.length > 1 && exitType === 'TP') exitType = 'Partial';
 
-    const p = getPlan(modalPlanId);
-    const chkItems = Array.isArray(p.checklist) ? p.checklist : [];
-    const grade = modalChecklist.size ? Analytics.computeGrade(modalChecklist.size, chkItems.length) : '';
+    const finalPlanIds = [...modalPlanIds].filter(Boolean);
+    if (!finalPlanIds.length && plans[0]?.id) finalPlanIds.push(plans[0].id);
+    const chkItems = getMergedChecklistItems();
+    const validChkSet = new Set(chkItems);
+    const cleanChecked = [...modalChecklist].filter((x) => validChkSet.has(x));
+    const grade = cleanChecked.length ? Analytics.computeGrade(cleanChecked.length, chkItems.length) : '';
+
+    const finalSessionIds = [...modalSessionIds].filter(Boolean);
+    const finalSessionNames = sessions.filter((s) => finalSessionIds.includes(s.id)).map((s) => s.name);
+
     const existing = editingTradeId ? getActiveTrades().find((t) => t.id === editingTradeId) : null;
     const nowIso = new Date().toISOString();
 
@@ -950,7 +1069,8 @@
       workspace: currentView,
       symbol: $('tmSymbol').value.trim() || 'MNQH2027',
       direction: modalDir,
-      planId: modalPlanId || plans[0]?.id || '',
+      planId: finalPlanIds[0] || '',
+      planIds: finalPlanIds,
       qty,
       entry,
       exit: m.avgExit,
@@ -965,13 +1085,16 @@
       pnlUsd: Analytics.toNum($('tmPnl').value) ?? 0,
       exitType,
       reachedOriginalTp: modalReachedTp,
-      killzone: $('tmKillzone').value,
+      sessionIds: finalSessionIds,
+      sessionNames: finalSessionNames,
+      session: finalSessionNames[0] || 'خارج از سشن',
+      killzone: finalSessionNames.length ? finalSessionNames.join(' + ') : 'خارج از سشن',
       entryTime: $('tmEntryTime').value.trim(),
       duration: $('tmDuration').value.trim(),
       date: $('tmDate').value || new Date().toISOString().slice(0, 10),
       followedPlan: $('tmFollowed').checked,
       mistakes: [...modalMistakes],
-      checklistChecked: [...modalChecklist],
+      checklistChecked: cleanChecked,
       grade,
       notes: $('tmNotes').value.trim(),
       createdAt: existing?.createdAt || nowIso,
@@ -1004,6 +1127,27 @@
       </div>`).join('');
     $('plansList').querySelectorAll('.pe-del').forEach((b) => { b.onclick = () => b.closest('.plan-edit-card').remove(); });
     $('plansModal').classList.remove('hidden');
+  }
+
+
+  // ================= CUSTOM NY SESSIONS MANAGER =================
+  function renderSessionEditorRows(list) {
+    $('sessionsList').innerHTML = list.map((s) => `
+      <div class="sess-edit-row" data-id="${esc(s.id)}">
+        <input type="color" class="se-color" value="${esc(s.color || '#10B981')}">
+        <input type="text" class="se-name" value="${esc(s.name)}" placeholder="نام سشن (مثلاً سشن صبح)">
+        <input type="time" class="se-start ltr" value="${esc(s.start || '09:30')}" title="ساعت شروع (NY)">
+        <input type="time" class="se-end ltr" value="${esc(s.end || '12:00')}" title="ساعت پایان (NY)">
+        <button type="button" class="btn btn-sm btn-danger se-del">×</button>
+      </div>`).join('');
+    $('sessionsList').querySelectorAll('.se-del').forEach((b) => {
+      b.onclick = () => b.closest('.sess-edit-row').remove();
+    });
+  }
+
+  function openSessionsModal() {
+    renderSessionEditorRows(sessions);
+    $('sessionsModal').classList.remove('hidden');
   }
 
   // ================= SETTINGS, BACKUP, CSV, SAMPLES =================
@@ -1040,7 +1184,7 @@
 
   async function exportWorkspaceJSON() {
     const ws = currentView;
-    const payload = await DB.exportWorkspaceJSON(ws, plans, settings[ws]);
+    const payload = await DB.exportWorkspaceJSON(ws, plans, settings[ws], sessions);
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -1059,7 +1203,7 @@
   function exportWorkspaceCSV() {
     const ws = currentView;
     const plansMap = new Map(plans.map((p) => [p.id, p]));
-    const csv = DB.buildCSV(getActiveTrades(), plansMap);
+    const csv = DB.buildCSV(getActiveTrades(), plansMap, sessions);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -1077,7 +1221,9 @@
       return {
         id: `${ws}_s_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         workspace: ws, source: 'sample', symbol: 'MNQH2027', commission: 0, duration: '4m 12s',
-        killzone: Analytics.classifyKillzone(d.entryTime),
+        planIds: Array.isArray(d.planIds) && d.planIds.length ? d.planIds : [d.planId],
+        sessionIds: Analytics.matchCustomSessions(d.entryTime, sessions),
+        killzone: Analytics.matchCustomSessions(d.entryTime, sessions).map((id) => sessions.find((s) => s.id === id)?.name).filter(Boolean).join(' + ') || 'خارج از سشن',
         createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
         ...d,
         exit: m.avgExit,
@@ -1088,13 +1234,13 @@
     };
 
     const samples = ws === 'paper' ? [
-      mk({ tradeNo: '1', date: '2026-12-08', entryTime: '2026-12-08 09:36:00', direction: 'short', planId: 'plan-fvg-ob', grade: 'A+', qty: 1, entry: 28242, initialSl: 28267, trailingSl: 28216.75, tp: 28147.25, exit: 28147.25, pnlUsd: 189.5, exitType: 'TP', reachedOriginalTp: 'yes', followedPlan: true, mistakes: [], notes: 'ستاپ تمیز A+ در NY AM.' }),
+      mk({ tradeNo: '1', date: '2026-12-08', entryTime: '2026-12-08 09:55:00', direction: 'short', planId: 'plan-fvg-ob', planIds: ['plan-fvg-ob', 'plan-mss-fvg'], grade: 'A+', qty: 1, entry: 28242, initialSl: 28267, trailingSl: 28216.75, tp: 28147.25, exit: 28147.25, pnlUsd: 189.5, exitType: 'TP', reachedOriginalTp: 'yes', followedPlan: true, mistakes: [], notes: 'ستاپ تمیز A+ در NY AM.' }),
       mk({ tradeNo: '2', date: '2026-12-09', entryTime: '2026-12-09 10:15:00', direction: 'long', planId: 'plan-double-ob', grade: 'A', qty: 2, entry: 28100, initialSl: 28080, trailingSl: 28100, tp: 28160, exitLegs: [{ qty: 1, price: 28140, label: 'TP1' }, { qty: 1, price: 28100, label: 'BE' }], pnlUsd: 80, exitType: 'Partial', reachedOriginalTp: 'no', followedPlan: true, mistakes: [], notes: 'تریل استاپ باعث نجات از برگشت قیمت شد.' }),
       mk({ tradeNo: '3', date: '2026-12-10', entryTime: '2026-12-10 03:20:00', direction: 'long', planId: 'plan-mss-fvg', grade: 'A+', qty: 1, entry: 28190, initialSl: 28170, trailingSl: 28210, tp: 28250, exit: 28210, pnlUsd: 40, exitType: 'Trailing SL', reachedOriginalTp: 'yes', followedPlan: true, mistakes: [], notes: 'تریل زودهنگام روی +1R در حالی که تارگت +3R خورد.' }),
       mk({ tradeNo: '4', date: '2026-12-11', entryTime: '2026-12-11 12:30:00', direction: 'short', planId: 'plan-mit-25', grade: 'C', qty: 1, entry: 28310, initialSl: 28330, tp: 28250, exit: 28330, pnlUsd: -40, exitType: 'Initial SL', reachedOriginalTp: 'no', followedPlan: false, mistakes: ['خارج از کیل‌زون', 'FOMO / تعقیب قیمت'], notes: 'ورود عجولانه وسط ناهار نیویورک.' }),
       mk({ tradeNo: '5', date: '2026-12-11', entryTime: '2026-12-11 12:50:00', direction: 'long', planId: 'plan-mit-25', grade: 'C', qty: 1, entry: 28325, initialSl: 28305, tp: 28385, exit: 28305, pnlUsd: -40, exitType: 'Initial SL', reachedOriginalTp: 'no', followedPlan: false, mistakes: ['معامله انتقامی (Revenge)'], notes: 'معامله انتقامی بلافاصله بعد از استاپ قبلی (Tilt).' }),
       mk({ tradeNo: '6', date: '2026-12-15', entryTime: '2026-12-15 09:45:00', direction: 'long', planId: 'plan-mit-ob', grade: 'A+', qty: 1, entry: 28040, initialSl: 28020, tp: 28100, exit: 28100, pnlUsd: 120, exitType: 'TP', reachedOriginalTp: 'yes', followedPlan: true, mistakes: [], notes: 'اجرای بی‌نقص.' }),
-      mk({ tradeNo: '7', date: '2026-12-17', entryTime: '2026-12-17 10:22:00', direction: 'short', planId: 'plan-fvg-ob', grade: 'A', qty: 1, entry: 28280, initialSl: 28300, tp: 28220, exit: 28240, pnlUsd: 80, exitType: 'Trailing SL', reachedOriginalTp: 'no', followedPlan: true, mistakes: [], notes: 'استاپ در +2R تریل شد و از برگشت نجات یافت.' }),
+      mk({ tradeNo: '7', date: '2026-12-17', entryTime: '2026-12-17 10:58:00', direction: 'short', planId: 'plan-fvg-ob', planIds: ['plan-fvg-ob', 'plan-mit-ob'], grade: 'A', qty: 1, entry: 28280, initialSl: 28300, tp: 28220, exit: 28240, pnlUsd: 80, exitType: 'Trailing SL', reachedOriginalTp: 'no', followedPlan: true, mistakes: [], notes: 'استاپ در +2R تریل شد و از برگشت نجات یافت.' }),
       mk({ tradeNo: '8', date: '2026-12-18', entryTime: '2026-12-18 14:10:00', direction: 'long', planId: 'plan-double-ob', grade: 'B', qty: 1, entry: 28150, initialSl: 28130, tp: 28210, exit: 28130, pnlUsd: -40, exitType: 'Initial SL', reachedOriginalTp: 'no', followedPlan: true, mistakes: [], notes: 'استاپ استاندارد پلن.' })
     ] : [
       mk({ tradeNo: 'R1', date: '2026-10-05', entryTime: '2026-10-05 09:40:00', direction: 'long', planId: 'plan-fvg-ob', grade: 'A+', qty: 1, entry: 26800, initialSl: 26780, tp: 26860, exit: 26860, pnlUsd: 120, exitType: 'TP', reachedOriginalTp: 'yes', followedPlan: true, mistakes: [], notes: 'بک‌تست اکتبر.' }),
@@ -1138,7 +1284,7 @@
     $('viewGalleryBtn').onclick = () => { tradesViewMode = 'gallery'; renderTradesTab(getActiveTrades()); };
     $('viewTableBtn').onclick = () => { tradesViewMode = 'table'; renderTradesTab(getActiveTrades()); };
     $('exportCsvBtn').onclick = exportWorkspaceCSV;
-    ['fltSearch', 'fltPlan', 'fltDir', 'fltResult', 'fltGrade', 'fltFlag'].forEach((id) => {
+    ['fltSearch', 'fltPlan', 'fltSession', 'fltDir', 'fltResult', 'fltGrade', 'fltFlag'].forEach((id) => {
       $(id).addEventListener('input', () => renderTradesTab(getActiveTrades()));
       $(id).addEventListener('change', () => renderTradesTab(getActiveTrades()));
     });
@@ -1177,9 +1323,16 @@
       $(id).addEventListener('input', updateModalLiveCalc);
       $(id).addEventListener('change', updateModalLiveCalc);
     });
-    $('tmEntryTime').addEventListener('change', () => {
-      $('tmKillzone').value = Analytics.classifyKillzone($('tmEntryTime').value);
-    });
+    const autoDetectModalSessions = () => {
+      const matched = Analytics.matchCustomSessions($('tmEntryTime').value, sessions);
+      modalSessionIds = new Set(matched);
+      renderModalSessionPills();
+    };
+    $('tmEntryTime').addEventListener('change', autoDetectModalSessions);
+    if ($('tmAutoSessBtn')) $('tmAutoSessBtn').onclick = () => {
+      autoDetectModalSessions();
+      toast(modalSessionIds.size ? `${modalSessionIds.size} سشن مطابق ساعت NY تشخیص داده شد.` : 'ساعت واردشده داخل بازه سشن‌های تعریف‌شده نیست.');
+    };
 
     // Multi-image file + paste
     $('tmImgFile').onchange = async (e) => {
@@ -1240,6 +1393,83 @@
 
     // Plan Playbook Manager
     $('openPlansBtn').onclick = openPlansModal;
+    if ($('openSessionsBtn')) $('openSessionsBtn').onclick = openSessionsModal;
+    if ($('timeOpenSessionsBtn')) $('timeOpenSessionsBtn').onclick = openSessionsModal;
+    if ($('closeSessionsModal')) $('closeSessionsModal').onclick = () => $('sessionsModal').classList.add('hidden');
+    if ($('cancelSessionsModal')) $('cancelSessionsModal').onclick = () => $('sessionsModal').classList.add('hidden');
+    if ($('addSessionRowBtn')) $('addSessionRowBtn').onclick = () => {
+      const row = document.createElement('div');
+      row.className = 'sess-edit-row';
+      row.dataset.id = 'sess-' + Date.now();
+      row.innerHTML = `
+        <input type="color" class="se-color" value="#a78bfa">
+        <input type="text" class="se-name" placeholder="نام سشن جدید">
+        <input type="time" class="se-start ltr" value="09:30">
+        <input type="time" class="se-end ltr" value="11:00">
+        <button type="button" class="btn btn-sm btn-danger se-del">×</button>`;
+      row.querySelector('.se-del').onclick = () => row.remove();
+      $('sessionsList').appendChild(row);
+    };
+    if ($('resetSessionsBtn')) $('resetSessionsBtn').onclick = () => {
+      renderSessionEditorRows(DB.DEFAULT_SESSIONS);
+      toast('۳ سشن پیش‌فرض (سشن صبح و ماکرو ۱ و ۲) آماده ذخیره شد.');
+    };
+    if ($('saveSessionsBtn')) $('saveSessionsBtn').onclick = async () => {
+      const next = [...$('sessionsList').querySelectorAll('.sess-edit-row')].map((r) => ({
+        id: r.dataset.id || ('sess-' + Date.now()),
+        name: r.querySelector('.se-name').value.trim(),
+        start: r.querySelector('.se-start').value || '09:30',
+        end: r.querySelector('.se-end').value || '12:00',
+        color: r.querySelector('.se-color').value || '#10B981'
+      })).filter((s) => s.name);
+      if (!next.length) { toast('حداقل یک سشن لازم است.'); return; }
+      sessions = next;
+      await DB.putMeta('sessions', sessions);
+      await DB.putMeta('sessions_ts', new Date().toISOString());
+      $('sessionsModal').classList.add('hidden');
+      populateFilterPlans();
+      renderActiveWorkspace();
+      if (Sync) Sync.scheduleAutoSync(currentView === 'replay' ? 'replay' : 'paper');
+      toast('سشن‌های دلخواه ذخیره و روی تشخیص خودکار اعمال شدند.');
+    };
+    if ($('retagAllTradesBtn')) $('retagAllTradesBtn').onclick = async () => {
+      const next = [...$('sessionsList').querySelectorAll('.sess-edit-row')].map((r) => ({
+        id: r.dataset.id || ('sess-' + Date.now()),
+        name: r.querySelector('.se-name').value.trim(),
+        start: r.querySelector('.se-start').value || '09:30',
+        end: r.querySelector('.se-end').value || '12:00',
+        color: r.querySelector('.se-color').value || '#10B981'
+      })).filter((s) => s.name);
+      if (!next.length) { toast('حداقل یک سشن لازم است.'); return; }
+      sessions = next;
+      await DB.putMeta('sessions', sessions);
+      await DB.putMeta('sessions_ts', new Date().toISOString());
+
+      let updatedCount = 0;
+      for (const ws of ['paper', 'replay']) {
+        const list = await DB.getAll(DB.getStoreName(ws));
+        for (const tr of list) {
+          if (!tr.entryTime) continue;
+          const sids = Analytics.matchCustomSessions(tr.entryTime, sessions);
+          const snames = sessions.filter((s) => sids.includes(s.id)).map((s) => s.name);
+          await DB.putOne(DB.getStoreName(ws), {
+            ...tr,
+            sessionIds: sids,
+            sessionNames: snames,
+            session: snames[0] || 'خارج از سشن',
+            killzone: snames.length ? snames.join(' + ') : 'خارج از سشن',
+            updatedAt: new Date().toISOString()
+          });
+          updatedCount++;
+        }
+      }
+      await loadAllData();
+      populateFilterPlans();
+      $('sessionsModal').classList.add('hidden');
+      renderActiveWorkspace();
+      if (Sync) Sync.scheduleAutoSync(null);
+      toast(`سشن‌ها ذخیره شدند و تگ سشن برای ${updatedCount} معامله مجدد تشخیص داده شد.`);
+    };
     $('closePlansModal').onclick = () => $('plansModal').classList.add('hidden');
     $('cancelPlansModal').onclick = () => $('plansModal').classList.add('hidden');
     $('addPlanRowBtn').onclick = () => {
@@ -1450,7 +1680,7 @@
     ['hubVersionTag', 'sbVerBadge', 'topVerBadge'].forEach((id) => {
       if ($(id)) $(id).textContent = 'v' + APP_VERSION;
     });
-    document.title = `KwanEdge v${APP_VERSION} — ژورنال معاملاتی پیپر و ریپلی`;
+    document.title = `KwanEdge v${APP_VERSION}`;
 
     // Adapt ChartyFi button text cleanly for standalone PWA vs Chrome Extension
     if (!IS_EXTENSION && $('goChartyfiBtn')) {
