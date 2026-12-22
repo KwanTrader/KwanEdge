@@ -3,7 +3,7 @@
   'use strict';
 
   const { DB, Analytics, Charts, Reviewer, Sync } = window.KE;
-  const APP_VERSION = DB.APP_VERSION || '2.2.0';
+  const APP_VERSION = DB.APP_VERSION || '2.2.1';
   const IS_EXTENSION = (typeof chrome !== 'undefined' && chrome.runtime && !!chrome.runtime.id);
   let deferredInstallPrompt = null;
   const $ = (id) => document.getElementById(id);
@@ -1104,9 +1104,18 @@
     const imgsToSave = modalSlots.filter((s) => s.dataUrl);
     await DB.saveTradeWithImages(currentView, record, imgsToSave);
     await loadAllData();
+    const savedRec = getActiveTrades().find((x) => x.id === record.id);
+    const inlineImgs = [];
+    if (savedRec?.imageRefs?.length && imgsToSave.length) {
+      for (let i = 0; i < Math.min(3, savedRec.imageRefs.length); i++) {
+        const ref = savedRec.imageRefs[i];
+        const du = imgsToSave[i]?.dataUrl;
+        if (ref?.id && du) inlineImgs.push({ workspace: currentView, id: ref.id, dataUrl: du });
+      }
+    }
     $('tradeModal').classList.add('hidden');
     renderActiveWorkspace();
-    if (Sync) Sync.scheduleAutoSync(currentView);
+    if (Sync) Sync.scheduleAutoSync(currentView, 450, inlineImgs.length ? { inlineImages: inlineImgs } : {});
     toast(editingTradeId ? 'معامله ویرایش شد.' : `در «${wsTitle(currentView)}» ثبت شد.`);
   }
 
@@ -1515,10 +1524,16 @@
     };
     if (Sync) {
       Sync.onStatus(updateSyncPill);
+      Sync.onDataUpdated(async (info) => {
+        if (info?.imagesDownloaded > 0) {
+          await loadAllData();
+          if (currentView === 'paper' || currentView === 'replay') renderActiveWorkspace();
+        }
+      });
     }
     const runFullSync = async (fullImages = false) => {
       if (!Sync) return;
-      const res = await Sync.syncAll({ force: true, fullImages });
+      const res = await Sync.syncAll({ force: true, fullImages, awaitImages: true });
       if (res.offline) {
         setTab('settings');
         toast('لطفاً ابتدا لینک Google Apps Script و کلید امنیتی را در تنظیمات وارد کنید.');
@@ -1531,7 +1546,9 @@
         else if (currentView === 'hub') updateCountsUI();
         else renderActiveWorkspace();
         loadSettingsForm();
-        toast(`همگام‌سازی کامل ✓ (آپلود چارت: ${res.uploadedImgs} | دانلود چارت: ${res.downloadedImgs})`);
+        toast(res.unchanged
+          ? 'همه‌چیز به‌روز است ✓ (بررسی سریع بدون تغییر جدید)'
+          : `همگام‌سازی ${res.turbo ? 'سریع ' : ''}کامل ✓ (آپلود چارت: ${res.uploadedImgs} | دانلود چارت: ${res.downloadedImgs})`);
       } else {
         loadSettingsForm();
         toast('خطای همگام‌سازی: ' + (res.error || 'نامشخص'), 4500);
@@ -1555,7 +1572,7 @@
         const res = await Sync.ping({ scriptUrl: url, token });
         await Sync.saveConfig({ scriptUrl: url, token, autoSync, lastStatus: 'ok', lastError: '' });
         box.className = 'sync-status-line ok';
-        box.textContent = `اتصال برقرار شد ✓ | نسخه سرور: v${res.version} | پوشه: ${res.folderName} | پیپر: ${res.counts?.paper ?? 0} | ریپلی: ${res.counts?.replay ?? 0}`;
+        box.textContent = `اتصال برقرار شد ✓ | سرور v${res.version}${res.turbo ? ' (حالت سریع فعال ⚡)' : ' (سرور قدیمی — Code.gs را آپدیت کنید)'} | پیپر: ${res.counts?.paper ?? 0} | ریپلی: ${res.counts?.replay ?? 0}`;
         updateSyncPill('ok', 'متصل ✓');
         toast('اتصال به Google Drive با موفقیت تأیید شد.');
       } catch (err) {
@@ -1569,7 +1586,7 @@
     };
     if ($('syncDisconnectBtn')) $('syncDisconnectBtn').onclick = async () => {
       if (!confirm('اتصال به Google Drive روی این دستگاه قطع شود؟ (دیتای محلی و دیتای روی گوگل درایو هیچ‌کدام پاک نمی‌شوند)')) return;
-      await Sync.saveConfig({ scriptUrl: '', token: '', lastSyncAt: null, lastStatus: 'offline', lastError: '' });
+      await Sync.saveConfig({ scriptUrl: '', token: '', lastSyncAt: null, lastStatus: 'offline', lastError: '', knownRevs: null });
       loadSettingsForm();
       updateSyncPill('offline', 'آفلاین');
       toast('اتصال ابری قطع شد.');

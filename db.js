@@ -5,7 +5,7 @@ window.KE = window.KE || {};
   'use strict';
 
   const DB_NAME = 'KwanEdgeDB';
-  const APP_VERSION = '2.2.0';
+  const APP_VERSION = '2.2.1';
   const DB_VERSION = 2;
 
   const DEFAULT_PLANS = [
